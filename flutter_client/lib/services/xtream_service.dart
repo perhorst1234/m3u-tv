@@ -346,6 +346,7 @@ class ProxyStreamProfile {
     required this.name,
     this.description,
     this.format,
+    this.automaticLive = false,
   });
 
   factory ProxyStreamProfile.fromJson(Map<String, dynamic> json) =>
@@ -354,12 +355,14 @@ class ProxyStreamProfile {
         name: '${json['name'] ?? ''}',
         description: json['description'] as String?,
         format: json['format'] as String?,
+        automaticLive: json['automatic_live'] == true,
       );
 
   final int id;
   final String name;
   final String? description;
   final String? format;
+  final bool automaticLive;
 }
 
 /// Proxy playback capability advertised by the backend.
@@ -384,6 +387,9 @@ class ProxyCapability {
 
   final bool forced;
   final List<ProxyStreamProfile> profiles;
+
+  ProxyStreamProfile? get automaticLiveProfile =>
+      profiles.where((profile) => profile.automaticLive).firstOrNull;
 }
 
 /// Content request capability advertised by the backend when guest content
@@ -1270,6 +1276,26 @@ class XtreamService {
     await _request('get_viewers'),
   ).map((item) => Viewer.fromJson(_asMap(item))).toList(growable: false);
 
+  Future<Map<String, Object?>> getWatchStatus(
+    UserCredentials credentials, {
+    required String session,
+    String? viewer,
+    String? kind,
+    int? streamId,
+  }) async => _asMap(
+    await _requestWithCredentials(
+      credentials,
+      'tv_watch_status',
+      method: 'POST',
+      body: {
+        'session': session,
+        if (viewer != null && viewer.isNotEmpty) 'viewer_id': viewer,
+        if (kind != null && streamId != null) 'kind': kind,
+        if (kind != null && streamId != null) 'stream_id': streamId,
+      },
+    ),
+  );
+
   Future<Viewer> createViewer(String name) =>
       createViewerFor(_requireCredentials(), name);
 
@@ -1856,6 +1882,18 @@ class XtreamService {
     capability.detailsAction,
     params: {'league': leagueId, 'fixture': fixtureId},
   );
+
+  /// Keeps the server's match watch alive while this credential is viewing.
+  Future<void> watchFootballHalftime(
+    String action,
+    SportsFixture fixture,
+  ) async {
+    await _request(
+      action,
+      method: 'POST',
+      body: {'league': fixture.league.id, 'fixture': fixture.id},
+    );
+  }
 
   /// Every team of [leagueId] ([SportsCapability.teamsAction]), raw.
   Future<Object?> getSportsTeams(

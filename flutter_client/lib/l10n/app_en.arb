@@ -1474,6 +1474,15 @@
     }
   },
   "sportsNoChannel": "No channel",
+  "watchStatusViewer": "{name} · {title}",
+  "@watchStatusViewer": {
+    "placeholders": {"name": {"type": "String"}, "title": {"type": "String"}}
+  },
+  "watchStatusAdditional": "{count, plural, one{One other device} other{{count} other devices}}",
+  "@watchStatusAdditional": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "watchStatusFull": "No free streams",
   "sportsEventChannel": "Event channel",
   "sportsWatch": "Watch",
   "sportsViewDetails": "Game details",

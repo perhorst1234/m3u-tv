@@ -2620,6 +2620,25 @@ class AppLocalizationsFr extends AppLocalizations {
   String get sportsNoChannel => 'Aucune chaîne';
 
   @override
+  String watchStatusViewer(String name, String title) {
+    return '$name · $title';
+  }
+
+  @override
+  String watchStatusAdditional(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count other devices',
+      one: 'One other device',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get watchStatusFull => 'No free streams';
+
+  @override
   String get sportsEventChannel => 'Chaîne de l\'événement';
 
   @override

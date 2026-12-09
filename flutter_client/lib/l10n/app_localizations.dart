@@ -4526,6 +4526,24 @@ abstract class AppLocalizations {
   /// **'No channel'**
   String get sportsNoChannel;
 
+  /// No description provided for @watchStatusViewer.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} · {title}'**
+  String watchStatusViewer(String name, String title);
+
+  /// No description provided for @watchStatusAdditional.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{One other device} other{{count} other devices}}'**
+  String watchStatusAdditional(int count);
+
+  /// No description provided for @watchStatusFull.
+  ///
+  /// In en, this message translates to:
+  /// **'No free streams'**
+  String get watchStatusFull;
+
   /// No description provided for @sportsEventChannel.
   ///
   /// In en, this message translates to:

@@ -87,6 +87,13 @@ abstract class HtmlViewProvider {
   String get platformViewType;
 }
 
+/// Optional commercial muting for a calibrated live channel.
+abstract interface class LiveAdMuteProvider {
+  bool get supportsLiveAdMute;
+  bool get liveAdMuteEnabled;
+  set liveAdMuteEnabled(bool enabled);
+}
+
 /// A [PlayerAdapter] that exposes a user-facing HDR on/off override, mirroring
 /// the same `hdr-enabled` control the open-source Plezy player exposes.
 /// Implemented by `DesktopLibmpvBackend` (Linux/Windows) only -- Apple's mpv
