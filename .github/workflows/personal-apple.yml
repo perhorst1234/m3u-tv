@@ -14,8 +14,7 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +45,7 @@ jobs:
           FLUTTER_XCODE_CODE_SIGNING_ALLOWED: 'NO'
           FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
         run: |
-          flutter build macos --release --build-name "$APP_VERSION" --build-number "$BUILD_NUMBER" \
+          flutter build macos --no-pub --release --build-name "$APP_VERSION" --build-number "$BUILD_NUMBER" \
             --dart-define=M3U_TV_PREFER_ENGLISH_AUDIO=true \
             --dart-define=M3U_TV_AUTO_SKIP_INTRO=true
 
