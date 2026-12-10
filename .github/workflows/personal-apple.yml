@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
-    runs-on: macos-26-intel
+    runs-on: ${{ matrix.platform == 'macos' && 'macos-26' || 'macos-26-intel' }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +55,7 @@ jobs:
           APP='build/macos/Build/Products/Release/M3U TV Persoonlijk.app'
           test -d "$APP"
           ARCHS=$(lipo -archs "$APP/Contents/MacOS/M3U TV Persoonlijk")
+          echo "App architectures: $ARCHS"
           echo "$ARCHS" | grep -qw arm64
           echo "$ARCHS" | grep -qw x86_64
           while IFS= read -r -d '' library; do
@@ -70,6 +71,7 @@ jobs:
           ln -s /Applications build/personal-dmg/Applications
           hdiutil create -volname 'M3U TV Persoonlijk' -srcfolder build/personal-dmg \
             -format UDZO "m3u-tv-personal-$APP_VERSION+$BUILD_NUMBER-macos.dmg"
+          hdiutil verify "m3u-tv-personal-$APP_VERSION+$BUILD_NUMBER-macos.dmg"
 
       - name: Build iOS and iPadOS app
         if: matrix.platform == 'ios'
