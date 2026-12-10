@@ -1,8 +1,8 @@
-name: M3U TV Personal for Apple devices
+name: M3U TV Personal for macOS
 
 on:
   push:
-    branches: [personal]
+    branches: [personal-macos]
 
 permissions:
   contents: read
@@ -13,13 +13,12 @@ concurrency:
 
 jobs:
   build:
-    name: Build ${{ matrix.platform }}
-    runs-on: macos-latest
-    timeout-minutes: 30
+    name: Build macOS on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos, ios]
+        runner: [macos-26, macos-26-intel]
     defaults:
       run:
         working-directory: flutter_client
@@ -39,23 +38,22 @@ jobs:
         run: flutter pub get
 
       - name: Build macOS app
-        if: matrix.platform == 'macos'
         env:
           FLUTTER_XCODE_CODE_SIGN_IDENTITY: ''
           FLUTTER_XCODE_CODE_SIGNING_REQUIRED: 'NO'
           FLUTTER_XCODE_CODE_SIGNING_ALLOWED: 'NO'
           FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
         run: |
-          flutter build macos --release --build-name "$APP_VERSION" --build-number "$BUILD_NUMBER" \
+          flutter build macos --no-pub --release --build-name "$APP_VERSION" --build-number "$BUILD_NUMBER" \
             --dart-define=M3U_TV_PREFER_ENGLISH_AUDIO=true \
             --dart-define=M3U_TV_AUTO_SKIP_INTRO=true
 
       - name: Verify and package macOS app
-        if: matrix.platform == 'macos'
         run: |
           APP='build/macos/Build/Products/Release/M3U TV Persoonlijk.app'
           test -d "$APP"
           ARCHS=$(lipo -archs "$APP/Contents/MacOS/M3U TV Persoonlijk")
+          echo "App architectures: $ARCHS"
           echo "$ARCHS" | grep -qw arm64
           echo "$ARCHS" | grep -qw x86_64
           while IFS= read -r -d '' library; do
@@ -71,29 +69,11 @@ jobs:
           ln -s /Applications build/personal-dmg/Applications
           hdiutil create -volname 'M3U TV Persoonlijk' -srcfolder build/personal-dmg \
             -format UDZO "m3u-tv-personal-$APP_VERSION+$BUILD_NUMBER-macos.dmg"
+          hdiutil verify "m3u-tv-personal-$APP_VERSION+$BUILD_NUMBER-macos.dmg"
 
-      - name: Build iOS and iPadOS app
-        if: matrix.platform == 'ios'
-        run: |
-          cp ci/GoogleService-Info.stub.plist ios/GoogleService-Info.plist
-          flutter build ipa --release --no-codesign --build-name "$APP_VERSION" --build-number "$BUILD_NUMBER" \
-            --dart-define=M3U_TV_PREFER_ENGLISH_AUDIO=true \
-            --dart-define=M3U_TV_AUTO_SKIP_INTRO=true
-
-      - name: Package iOS and iPadOS app for signing
-        if: matrix.platform == 'ios'
-        run: |
-          APP='build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app'
-          test -d "$APP"
-          mkdir -p build/ios/Payload
-          ditto "$APP" build/ios/Payload/Runner.app
-          (cd build/ios && zip -qry "../../m3u-tv-personal-$APP_VERSION+$BUILD_NUMBER-ios.ipa" Payload)
-
-      - name: Upload app package
+      - name: Upload macOS installer
         uses: actions/upload-artifact@v7
         with:
-          name: m3u-tv-personal-${{ matrix.platform }}
-          path: |
-            flutter_client/m3u-tv-personal-*.dmg
-            flutter_client/m3u-tv-personal-*.ipa
+          name: m3u-tv-personal-${{ matrix.runner }}
+          path: flutter_client/m3u-tv-personal-*.dmg
           if-no-files-found: error
