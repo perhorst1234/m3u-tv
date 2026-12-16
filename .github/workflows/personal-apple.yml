@@ -24,7 +24,7 @@ jobs:
         working-directory: flutter_client
     env:
       APP_VERSION: '1.4.0'
-      BUILD_NUMBER: '76'
+      BUILD_NUMBER: '77'
 
     steps:
       - uses: actions/checkout@v7
