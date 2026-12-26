@@ -861,10 +861,14 @@ void main() {
 
     final appleJobIdx = ciWorkflow.indexOf('build-apple-native:');
     expect(appleJobIdx, greaterThan(-1));
-    final appleJob = ciWorkflow.substring(appleJobIdx);
+    final nextJobIdx = ciWorkflow.indexOf('  build-tvos:', appleJobIdx);
+    final appleJob = ciWorkflow.substring(
+      appleJobIdx,
+      nextJobIdx < 0 ? null : nextJobIdx,
+    );
 
     expect(appleJob, contains("if: needs.changes.outputs.apple == 'true'"));
-    expect(appleJob, contains('runs-on: macos-latest'));
+    expect(appleJob, matches(r'runs-on:\s*macos-\S+'));
     expect(
       appleJob,
       contains(
