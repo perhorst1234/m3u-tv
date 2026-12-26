@@ -288,7 +288,11 @@ jobs:
     name: Build tvOS app (verify only)
     needs: changes
     if: needs.changes.outputs.tvos == 'true'
-    runs-on: macos-26-intel
+    # flutter-tvos ships an ARM-only host snapshot tool. Use the older ARM
+    # image pool with an explicit Xcode rather than the overloaded latest pool.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
 
