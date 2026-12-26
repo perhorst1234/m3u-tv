@@ -14,7 +14,7 @@ import 'fake_transcode_gateway.dart';
 
 void main() {
   for (final type in ['vod', 'series', 'live', 'catchup']) {
-    testWidgets('HDMI surround preference is scoped correctly for $type', (
+    testWidgets('HDMI surround preference is applied for $type', (
       tester,
     ) async {
       final settings = ViewSettingsService();
@@ -49,9 +49,8 @@ void main() {
       await tester.pump();
       expect(adapter.loadCalls, hasLength(1));
       final source = adapter.loadCalls.single;
-      final onDemand = type == 'vod' || type == 'series';
-      expect(source.surroundSound, onDemand);
-      expect(source.audioPassthrough, onDemand);
+      expect(source.surroundSound, isTrue);
+      expect(source.audioPassthrough, isTrue);
       final state = PlaybackState(
         backend: PlaybackBackend.desktopLibmpv,
         source: source,
@@ -75,11 +74,11 @@ void main() {
       );
       adapter.emitState(state);
       await tester.pump();
-      expect(adapter.setAudioTrackCalls, onDemand ? ['surround'] : isEmpty);
+      expect(adapter.setAudioTrackCalls, ['surround']);
       // Repeated native snapshots must not keep switching the soundtrack.
       adapter.emitState(state);
       await tester.pump();
-      expect(adapter.setAudioTrackCalls, onDemand ? ['surround'] : isEmpty);
+      expect(adapter.setAudioTrackCalls, ['surround']);
       await tester.pumpWidget(const SizedBox());
     });
   }

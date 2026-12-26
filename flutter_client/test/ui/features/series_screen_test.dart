@@ -7,12 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:m3u_tv/features/series/series_screen.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
+import 'package:m3u_tv/services/app_state_controller.dart';
+import 'package:m3u_tv/services/cache_service.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_codec.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_database.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_repository.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/favorites_service.dart';
+import 'package:m3u_tv/services/secure_storage.dart';
 import 'package:m3u_tv/services/view_settings_service.dart';
+import 'package:m3u_tv/services/xtream_service.dart';
 import 'package:m3u_tv/shared/dpad_ink_well.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -697,8 +701,20 @@ class _TestApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final service = viewSettingsService ?? ViewSettingsService();
+    final appState = AppStateController(
+      secureStorage: InMemorySecureStorage(),
+      xtreamService: XtreamService(transport: (_) async => <String, Object?>{}),
+      catalogRepository: catalogRepository,
+      cacheService: CacheService(
+        memory: <String, Object?>{},
+        catalogRepository: catalogRepository,
+      ),
+      viewSettingsService: service,
+    );
+    addTearDown(appState.dispose);
     return ProviderScope(
       overrides: [
+        overrideAppState(appState),
         isBootstrappingProvider.overrideWith((_) => false),
         isConfiguredProvider.overrideWith((_) => isConfigured),
         seriesCategoriesProvider.overrideWith(

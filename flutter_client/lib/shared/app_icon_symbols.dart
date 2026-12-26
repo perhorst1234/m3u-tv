@@ -6,6 +6,12 @@ import 'package:material_symbols_icons/symbols.dart';
 /// The Material Symbols counterparts of the Material icons the app uses,
 /// keyed by Material code point.
 const Map<int, AppSymbol> appIconSymbols = {
+  0xee35: AppSymbol(
+    Symbols.account_circle,
+    Symbols.account_circle_rounded,
+    Symbols.account_circle_sharp,
+    filled: false,
+  ), // account_circle_outlined
   0xe047: AppSymbol(Symbols.add, Symbols.add_rounded, Symbols.add_sharp), // add
   0xe092: AppSymbol(
     Symbols.arrow_back,
@@ -27,6 +33,12 @@ const Map<int, AppSymbol> appIconSymbols = {
     Symbols.arrow_forward_rounded,
     Symbols.arrow_forward_sharp,
   ), // arrow_forward
+  0xf05bf: AppSymbol(
+    Symbols.audio_file,
+    Symbols.audio_file_rounded,
+    Symbols.audio_file_sharp,
+    filled: false,
+  ), // audio_file_outlined
   0xe0b6: AppSymbol(
     Symbols.audiotrack,
     Symbols.audiotrack_rounded,
@@ -177,6 +189,12 @@ const Map<int, AppSymbol> appIconSymbols = {
     Symbols.dns_sharp,
     filled: false,
   ), // dns_outlined
+  0xefdb: AppSymbol(
+    Symbols.do_not_disturb_on,
+    Symbols.do_not_disturb_on_rounded,
+    Symbols.do_not_disturb_on_sharp,
+    filled: false,
+  ), // do_not_disturb_on_outlined
   0xe1f7: AppSymbol(
     Symbols.done_all,
     Symbols.done_all_rounded,
@@ -550,6 +568,12 @@ const Map<int, AppSymbol> appIconSymbols = {
     Symbols.person_add_rounded,
     Symbols.person_add_sharp,
   ), // person_add
+  0xf278: AppSymbol(
+    Symbols.person_add,
+    Symbols.person_add_rounded,
+    Symbols.person_add_sharp,
+    filled: false,
+  ), // person_add_outlined
   0xe497: AppSymbol(
     Symbols.person,
     Symbols.person_rounded,
@@ -618,6 +642,12 @@ const Map<int, AppSymbol> appIconSymbols = {
     Symbols.recommend_rounded,
     Symbols.recommend_sharp,
   ), // recommend
+  0xf2f2: AppSymbol(
+    Symbols.recommend,
+    Symbols.recommend_rounded,
+    Symbols.recommend_sharp,
+    filled: false,
+  ), // recommend_outlined
   0xe514: AppSymbol(
     Symbols.refresh,
     Symbols.refresh_rounded,
@@ -694,6 +724,11 @@ const Map<int, AppSymbol> appIconSymbols = {
     Symbols.settings_rounded,
     Symbols.settings_sharp,
   ), // settings_rounded
+  0xe596: AppSymbol(
+    Symbols.shield,
+    Symbols.shield_rounded,
+    Symbols.shield_sharp,
+  ), // shield
   0xf379: AppSymbol(
     Symbols.shield,
     Symbols.shield_rounded,
@@ -990,6 +1025,12 @@ const Map<int, AppSymbol> appIconSymbols = {
     Symbols.visibility_off_sharp,
     filled: false,
   ), // visibility_off_outlined
+  0xf4a1: AppSymbol(
+    Symbols.visibility,
+    Symbols.visibility_rounded,
+    Symbols.visibility_sharp,
+    filled: false,
+  ), // visibility_outlined
   0xe6c2: AppSymbol(
     Symbols.volume_down,
     Symbols.volume_down_rounded,
