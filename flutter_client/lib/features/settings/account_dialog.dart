@@ -88,6 +88,7 @@ class _AccountDialogState extends State<AccountDialog> {
                         ? ConnectionFormBody(
                             onConnect: _connect,
                             preferManualSignIn: true,
+                            compact: true,
                             initialValues: UserCredentials(
                               server:
                                   state.authNotifier.credentials?.server ??

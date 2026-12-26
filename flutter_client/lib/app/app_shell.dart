@@ -177,7 +177,6 @@ class AppShellState extends ConsumerState<AppShell>
     try {
       await showDialog<void>(
         context: context,
-        barrierDismissible: true,
         builder: (_) =>
             AccountDialog(appState: _appState, deviceType: widget.deviceType),
       );

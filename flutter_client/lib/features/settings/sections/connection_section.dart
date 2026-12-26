@@ -29,6 +29,7 @@ class ConnectionFormBody extends StatefulWidget {
     required this.onConnect,
     this.initialValues,
     this.preferManualSignIn = false,
+    this.compact = false,
     this.error,
     this.devicePairingService,
     this.deviceType,
@@ -43,6 +44,7 @@ class ConnectionFormBody extends StatefulWidget {
   final Future<void> Function(List<PairedPlaylist> playlists)? onPaired;
   final UserCredentials? initialValues;
   final bool preferManualSignIn;
+  final bool compact;
   final String? error;
   final DevicePairingService? devicePairingService;
   final DeviceType? deviceType;
@@ -215,24 +217,26 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              l.settingsConnectionSettings,
-              style: theme.textTheme.headlineMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l.settingsConnectionSettingsSubtitle,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            if (!widget.compact) ...[
+              Text(
+                l.settingsConnectionSettings,
+                style: theme.textTheme.headlineMedium,
               ),
-            ),
-            const SizedBox(height: 24),
+              const SizedBox(height: 8),
+              Text(
+                l.settingsConnectionSettingsSubtitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
             _buildError(theme, displayError),
             if (_hasSavedPlaylists) ...[
               _buildSavedPlaylists(),
               const SizedBox(height: 24),
             ],
-            _buildCredentialHelp(theme, l),
+            if (!widget.compact) _buildCredentialHelp(theme, l),
             ..._buildSignInFields(l, autofocusServer: !_hasSavedPlaylists),
           ],
         ),
@@ -281,18 +285,20 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      l.settingsConnectionSettings,
-                      style: theme.textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l.settingsPairTabSubtitle,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    if (!widget.compact) ...[
+                      Text(
+                        l.settingsConnectionSettings,
+                        style: theme.textTheme.headlineMedium,
                       ),
-                    ),
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 8),
+                      Text(
+                        l.settingsPairTabSubtitle,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                     _buildError(theme, displayError),
                     TextFormField(
                       controller: _serverController,
@@ -333,20 +339,22 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      l.settingsConnectionSettings,
-                      style: theme.textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l.settingsConnectionSettingsSubtitle,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    if (!widget.compact) ...[
+                      Text(
+                        l.settingsConnectionSettings,
+                        style: theme.textTheme.headlineMedium,
                       ),
-                    ),
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 8),
+                      Text(
+                        l.settingsConnectionSettingsSubtitle,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                     _buildError(theme, displayError),
-                    _buildCredentialHelp(theme, l),
+                    if (!widget.compact) _buildCredentialHelp(theme, l),
                     ..._buildSignInFields(l, autofocusServer: false),
                   ],
                 ),
@@ -408,24 +416,26 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody>
       vertical: 16 * scale,
     );
     return [
-      TextFormField(
-        controller: _serverController,
-        autofocus: autofocusServer && _lockedServerUrl == null,
-        readOnly: _lockedServerUrl != null,
-        enableInteractiveSelection: _lockedServerUrl == null,
-        decoration: InputDecoration(
-          labelText: l.settingsServerUrl,
-          hintText: 'example.com:8080',
-          helperText: _lockedServerUrl != null
-              ? l.settingsServerUrlLocked
-              : null,
-          contentPadding: contentPadding,
+      if (!widget.compact || _lockedServerUrl == null) ...[
+        TextFormField(
+          controller: _serverController,
+          autofocus: autofocusServer && _lockedServerUrl == null,
+          readOnly: _lockedServerUrl != null,
+          enableInteractiveSelection: _lockedServerUrl == null,
+          decoration: InputDecoration(
+            labelText: l.settingsServerUrl,
+            hintText: 'example.com:8080',
+            helperText: _lockedServerUrl != null
+                ? l.settingsServerUrlLocked
+                : null,
+            contentPadding: contentPadding,
+          ),
+          autocorrect: false,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.next,
         ),
-        autocorrect: false,
-        keyboardType: TextInputType.url,
-        textInputAction: TextInputAction.next,
-      ),
-      const SizedBox(height: 16),
+        const SizedBox(height: 16),
+      ],
       TextFormField(
         controller: _usernameController,
         decoration: InputDecoration(

@@ -115,35 +115,32 @@ class _TraktRecommendationsState extends ConsumerState<TraktRecommendations> {
                   item.categoryIds.contains(widget.categoryId);
       }).toList();
       if (items.isEmpty) return const SizedBox.shrink();
-      return SizedBox(
-        height: 255,
-        child: MediaPreviewSection.builder(
-          title: widget.dutchOnly
-              ? 'Trakt-aanbevelingen · Nederlandse shows'
-              : 'Trakt-aanbevelingen',
-          titleIcon: Icons.recommend_outlined,
-          emptyLabel: '',
-          baseCardWidth: 105,
-          baseCardHeight: 205,
-          itemCount: items.take(20).length,
-          autofocusFirst: false,
-          itemBuilder: (context, index, cardSize, {required autofocus}) {
-            final item = items[index];
-            return MediaPreviewCard(
-              cardWidth: cardSize.width,
-              posterStyle: true,
-              autofocus: autofocus,
-              item: MediaPreviewItem(
-                title: item is VodItem ? item.name : (item as Series).name,
-                imageUrl: item is VodItem
-                    ? item.logoUrl
-                    : (item as Series).coverUrl,
-                fallbackIcon: widget.movies ? Icons.movie_outlined : Icons.tv,
-                onTap: () => widget.onSelect(item),
-              ),
-            );
-          },
-        ),
+      return MediaPreviewSection.builder(
+        title: widget.dutchOnly
+            ? 'Trakt-aanbevelingen · Nederlandse shows'
+            : 'Trakt-aanbevelingen',
+        titleIcon: Icons.recommend_outlined,
+        emptyLabel: '',
+        baseCardWidth: 105,
+        baseCardHeight: 205,
+        itemCount: items.take(20).length,
+        autofocusFirst: false,
+        itemBuilder: (context, index, cardSize, {required autofocus}) {
+          final item = items[index];
+          return MediaPreviewCard(
+            cardWidth: cardSize.width,
+            posterStyle: true,
+            autofocus: autofocus,
+            item: MediaPreviewItem(
+              title: item is VodItem ? item.name : (item as Series).name,
+              imageUrl: item is VodItem
+                  ? item.logoUrl
+                  : (item as Series).coverUrl,
+              fallbackIcon: widget.movies ? Icons.movie_outlined : Icons.tv,
+              onTap: () => widget.onSelect(item),
+            ),
+          );
+        },
       );
     },
   );
