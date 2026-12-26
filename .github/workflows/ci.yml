@@ -243,7 +243,9 @@ jobs:
     name: Build iOS and macOS runners (verify only)
     needs: changes
     if: needs.changes.outputs.apple == 'true'
-    runs-on: macos-latest
+    # Match the working personal universal build; ARM runners can fail to
+    # acquire capacity before any verification step runs.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: flutter_client
@@ -286,7 +288,7 @@ jobs:
     name: Build tvOS app (verify only)
     needs: changes
     if: needs.changes.outputs.tvos == 'true'
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
 
