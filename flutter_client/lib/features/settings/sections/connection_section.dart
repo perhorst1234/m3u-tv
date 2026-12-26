@@ -28,6 +28,7 @@ class ConnectionFormBody extends StatefulWidget {
     super.key,
     required this.onConnect,
     this.initialValues,
+    this.preferManualSignIn = false,
     this.error,
     this.devicePairingService,
     this.deviceType,
@@ -41,6 +42,7 @@ class ConnectionFormBody extends StatefulWidget {
   /// the first.
   final Future<void> Function(List<PairedPlaylist> playlists)? onPaired;
   final UserCredentials? initialValues;
+  final bool preferManualSignIn;
   final String? error;
   final DevicePairingService? devicePairingService;
   final DeviceType? deviceType;
@@ -76,7 +78,11 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody>
 
   TabController _createTabController() => TabController(
     length: _hasSavedPlaylists ? 3 : 2,
-    initialIndex: _hasSavedPlaylists ? 0 : 1,
+    initialIndex: _hasSavedPlaylists
+        ? 0
+        : widget.preferManualSignIn
+        ? 1
+        : 0,
     vsync: this,
   );
 

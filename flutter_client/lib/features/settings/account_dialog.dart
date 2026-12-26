@@ -55,7 +55,7 @@ class _AccountDialogState extends State<AccountDialog> {
       final size = MediaQuery.sizeOf(context);
       final loginForm = _adding || !state.isConfigured;
       return PopScope(
-        canPop: !_busy && state.isConfigured,
+        canPop: !_busy,
         child: Dialog(
           child: SizedBox(
             width: 560,
@@ -69,14 +69,13 @@ class _AccountDialogState extends State<AccountDialog> {
                       const Expanded(
                         child: Text('Account', style: TextStyle(fontSize: 24)),
                       ),
-                      if (state.isConfigured)
-                        IconButton(
-                          tooltip: 'Sluiten',
-                          onPressed: _busy
-                              ? null
-                              : () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.close),
-                        ),
+                      IconButton(
+                        tooltip: 'Sluiten',
+                        onPressed: _busy
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
                     ],
                   ),
                 ),
@@ -88,19 +87,22 @@ class _AccountDialogState extends State<AccountDialog> {
                     child: loginForm
                         ? ConnectionFormBody(
                             onConnect: _connect,
-                            initialValues:
-                                state.authNotifier.credentials ??
-                                const UserCredentials(
-                                  server: String.fromEnvironment(
+                            preferManualSignIn: true,
+                            initialValues: UserCredentials(
+                              server:
+                                  state.authNotifier.credentials?.server ??
+                                  const String.fromEnvironment(
                                     'M3U_TV_DEFAULT_SERVER',
                                   ),
-                                  username: '',
-                                  password: '',
-                                ),
+                              username: '',
+                              password: '',
+                            ),
                             error: _error,
                             devicePairingService: state.devicePairingService,
                             deviceType: widget.deviceType,
-                            savedPlaylists: state.savedPlaylists.recentFirst,
+                            savedPlaylists: _adding
+                                ? const <SavedPlaylist>[]
+                                : state.savedPlaylists.recentFirst,
                             onPaired: state.savedPlaylists.adoptPaired,
                           )
                         : SingleChildScrollView(

@@ -145,12 +145,18 @@ class AppShellState extends ConsumerState<AppShell>
   bool _sidebarActive = false;
   bool _accountDialogOpen = false;
   bool _loginPromptScheduled = false;
+  bool _loginPrompted = false;
 
   void _maybePromptLogin() {
+    if (_appState.isConfigured) {
+      _loginPrompted = false;
+      return;
+    }
     if (!mounted ||
         !_appState.hasBooted ||
         _appState.isBootstrapping ||
         _appState.isConfigured ||
+        _loginPrompted ||
         _loginPromptScheduled ||
         _accountDialogOpen) {
       return;
@@ -159,6 +165,7 @@ class AppShellState extends ConsumerState<AppShell>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loginPromptScheduled = false;
       if (mounted && !_appState.isBootstrapping && !_appState.isConfigured) {
+        _loginPrompted = true;
         unawaited(_showAccountDialog());
       }
     });
@@ -170,7 +177,7 @@ class AppShellState extends ConsumerState<AppShell>
     try {
       await showDialog<void>(
         context: context,
-        barrierDismissible: _appState.isConfigured,
+        barrierDismissible: true,
         builder: (_) =>
             AccountDialog(appState: _appState, deviceType: widget.deviceType),
       );

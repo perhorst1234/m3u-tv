@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:m3u_tv/app/app_shell.dart';
+import 'package:m3u_tv/features/settings/account_dialog.dart';
 import 'package:m3u_tv/app/floating_player_host.dart';
 import 'package:m3u_tv/app/navigation_sidebar.dart';
 import 'package:m3u_tv/app/system_ui_policy.dart';
@@ -276,6 +277,7 @@ void main() {
     testWidgets('navigating to Settings shows Settings screen', (tester) async {
       await tester.pumpWidget(const _TestApp(deviceType: DeviceType.tv));
       await tester.pumpAndSettle();
+      await _pumpAppFrame(tester);
 
       await tester.tap(_sidebarText('Settings'));
       await tester.pumpAndSettle();
@@ -3189,6 +3191,16 @@ Future<void> _pumpAppFrame(WidgetTester tester) async {
   // Home's Live row reads the favorites before its channels, so its first
   // card lands (and scrolls itself into view) a frame later.
   await tester.pump(const Duration(milliseconds: 250));
+  // Navigation cases start after the first-launch account prompt is dismissed.
+  if (find.byType(AccountDialog).evaluate().isNotEmpty) {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AccountDialog),
+        matching: find.byTooltip('Sluiten'),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _sendPlatformNavigationMethod(
