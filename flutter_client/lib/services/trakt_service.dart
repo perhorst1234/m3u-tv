@@ -79,13 +79,73 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
     TraktTransport? transport,
     TraktCodeVerifierFactory? codeVerifierFactory,
     TraktAccountNameLookup? accountNameLookup,
-  }) : _storage = storage,
+  }) : _baseStorage = storage,
+       _storage = storage,
        _clientId = clientId,
        _transport = transport,
        _codeVerifierFactory = codeVerifierFactory ?? generatePkceVerifier,
        _accountNameLookup = accountNameLookup;
 
-  final SecureStorage _storage;
+  final SecureStorage _baseStorage;
+  SecureStorage _storage;
+  String? _selectedAccount;
+  bool _hasSelectedAccount = false;
+  bool _accountChanging = false;
+  bool get isChangingAccount => _accountChanging;
+
+  /// Stops pending authorization before restoring the selected M3U account.
+  /// The token queue finishes old writes before its storage scope changes.
+  Future<void> selectAccount(
+    String? account, {
+    bool migrateLegacy = false,
+  }) async {
+    if (_hasSelectedAccount && _selectedAccount == account) return;
+    _accountChanging = true;
+    _hasSelectedAccount = true;
+    _selectedAccount = account;
+    _clearPendingAttempt();
+    final attempt = _authAttempt;
+    _accessToken = null;
+    _accountName = null;
+    _status = TraktAuthStatus.disconnected;
+    notifyListeners();
+    await _tokenQueue.run(() async {
+      if (_disposed || attempt != _authAttempt) return;
+      final target = AccountSecureStorage(
+        _baseStorage,
+        account ?? 'signed-out',
+      );
+      if (account != null &&
+          migrateLegacy &&
+          await _baseStorage.read('trakt_legacy_owner') == null) {
+        if (await target.read(_kKeyAccess) == null) {
+          for (final key in [
+            _kKeyAccess,
+            _kKeyRefresh,
+            _kKeyExpiry,
+            _kKeyAccount,
+          ]) {
+            final value = await _baseStorage.read(key);
+            if (value != null) await target.write(key, value);
+          }
+        }
+        await _baseStorage.write('trakt_legacy_owner', account);
+        for (final key in [
+          _kKeyAccess,
+          _kKeyRefresh,
+          _kKeyExpiry,
+          _kKeyAccount,
+        ]) {
+          await _baseStorage.delete(key);
+        }
+      }
+      if (_disposed || attempt != _authAttempt) return;
+      _storage = target;
+      _accountChanging = false;
+    });
+    if (!_disposed && attempt == _authAttempt && account != null) await init();
+  }
+
   final String _clientId;
   final TraktTransport? _transport;
   final TraktCodeVerifierFactory _codeVerifierFactory;
@@ -148,7 +208,7 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
   }
 
   Future<void> startDeviceAuth() async {
-    if (!isConfigured || _disposed) return;
+    if (!isConfigured || _disposed || _accountChanging) return;
     _pollTimer?.cancel();
     _pollTimer = null;
     final attempt = ++_authAttempt;
@@ -183,6 +243,41 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
       _status = TraktAuthStatus.disconnected;
       notifyListeners();
     }
+  }
+
+  /// TMDB ids only; artwork and playback stay in the user's own catalog.
+  Future<Map<String, List<int>>> recommendations() async {
+    final token = _accessToken;
+    final attempt = _authAttempt;
+    if (!isConnected || token == null) return {'movies': [], 'shows': []};
+    final result = <String, List<int>>{};
+    for (final type in ['movies', 'shows']) {
+      final response = await _api.send(
+        'GET',
+        Uri.parse('$_kApi/recommendations/$type?limit=100'),
+        headers: {
+          'trakt-api-version': '2',
+          'trakt-api-key': _clientId,
+          'authorization': 'Bearer $token',
+        },
+      );
+      if (_disposed || attempt != _authAttempt) {
+        return {'movies': [], 'shows': []};
+      }
+      if (response.statusCode >= 400) throw const _TraktHttpException();
+      final entries = await response.json();
+      result[type] = [];
+      if (entries is List) {
+        for (final entry in entries) {
+          if (entry is! Map<String, Object?>) continue;
+          final ids = entry['ids'];
+          if (ids is! Map<String, Object?>) continue;
+          final id = ids['tmdb'];
+          if (id is num && id > 0) result[type]!.add(id.toInt());
+        }
+      }
+    }
+    return result;
   }
 
   @visibleForTesting
@@ -250,6 +345,7 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
   Future<void> _tryRefresh() async {
     final attempt = _authAttempt;
     final refresh = await _storage.read(_kKeyRefresh);
+    if (_disposed || attempt != _authAttempt) return;
     if (refresh == null || refresh.isEmpty) {
       await _clearStorage();
       return;
@@ -316,7 +412,9 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
 
   Future<void> disconnect() async {
     _clearPendingAttempt();
+    final attempt = _authAttempt;
     await _tokenQueue.run(() async {
+      if (_disposed || attempt != _authAttempt) return;
       _accessToken = null;
       _accountName = null;
       await _clearStorage();
@@ -353,27 +451,34 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
   }
 
   Future<void> _clearStorage() async {
+    final storage = _storage;
     _accountName = null;
-    await _storage.delete(_kKeyAccess);
-    await _storage.delete(_kKeyRefresh);
-    await _storage.delete(_kKeyExpiry);
-    await _storage.delete(_kKeyAccount);
+    await storage.delete(_kKeyAccess);
+    await storage.delete(_kKeyRefresh);
+    await storage.delete(_kKeyExpiry);
+    await storage.delete(_kKeyAccount);
   }
 
   /// Best effort: a failure leaves the name unknown until the next start.
   Future<void> _loadAccountName() async {
     final token = _accessToken;
+    final attempt = _authAttempt;
+    final storage = _storage;
     if (token == null) return;
     final lookup =
         _accountNameLookup ?? (_transport == null ? _fetchAccountName : null);
     if (lookup == null) return;
     try {
       final name = await lookup(token);
-      if (_disposed || token != _accessToken || name == null || name.isEmpty) {
+      if (_disposed ||
+          attempt != _authAttempt ||
+          token != _accessToken ||
+          name == null ||
+          name.isEmpty) {
         return;
       }
       _accountName = name;
-      await _storage.write(_kKeyAccount, name);
+      await storage.write(_kKeyAccount, name);
       if (!_disposed) notifyListeners();
     } on Object catch (_) {
       debugPrint('[Trakt] account lookup failed');

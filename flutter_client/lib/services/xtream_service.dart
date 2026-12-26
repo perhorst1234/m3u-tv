@@ -1276,6 +1276,18 @@ class XtreamService {
     await _request('get_viewers'),
   ).map((item) => Viewer.fromJson(_asMap(item))).toList(growable: false);
 
+  Future<Map<String, Object?>> getTraktRecommendations({
+    Map<String, List<int>>? tmdbIds,
+  }) async => _asMap(
+    await _request(
+      'get_trakt_recommendations',
+      params: {
+        if (tmdbIds != null) 'movies': (tmdbIds['movies'] ?? []).join(','),
+        if (tmdbIds != null) 'shows': (tmdbIds['shows'] ?? []).join(','),
+      },
+    ),
+  );
+
   Future<Map<String, Object?>> getWatchStatus(
     UserCredentials credentials, {
     required String session,
@@ -1335,7 +1347,7 @@ class XtreamService {
   /// sending the same playback to its own account for that provider.
   List<String> Function()? clientScrobblers;
 
-  Future<void> updateProgress(Progress progress) async =>
+  Future<void> updateProgress(Progress progress) =>
       _updateProgressFor(_requireCredentials(), progress);
 
   Future<void> _updateProgressFor(
@@ -1356,62 +1368,70 @@ class XtreamService {
 
   Future<void>? _playbackProgressInFlight;
   final _queuedPlaybackProgress =
-      <(UserCredentials, String, ContentType, Object), Progress>{};
+      <
+        (String, String, String, ContentType, Object),
+        (UserCredentials, Progress)
+      >{};
 
   /// The player's periodic progress report. While the previous one is still
   /// pending, the new report is queued instead (resolving `false`) and sent
-  /// once that one settles; a newer report only replaces one for the same
-  /// item. If the editor stops answering, a report every few seconds would
-  /// otherwise pile up in the connection pool (Plezy a63c80ced), but dropping
-  /// it outright could lose the position a closing player reports last.
-  /// Explicit writes such as mark watched go through [updateProgress] and are
-  /// never queued.
+  /// once that one settles; a newer report replaces a queued one for the
+  /// same item only, so the last position of an episode that just ended is
+  /// not overwritten by the next one's first report. Against an editor that
+  /// stopped answering, a report every few seconds would otherwise pile up
+  /// in the connection pool (Plezy a63c80ced), but dropping it outright
+  /// could lose the position a closing player reports last. A queued report
+  /// keeps the credentials it was made under, so a source switch meanwhile
+  /// does not send it to another account. Explicit writes such as mark
+  /// watched go through [updateProgress] and are never queued.
   Future<bool> reportPlaybackProgress(Progress progress) async {
     final credentials = _requireCredentials();
     if (_playbackProgressInFlight != null) {
       _queuedPlaybackProgress[(
-            credentials,
-            progress.viewerId,
-            progress.contentType,
-            progress.aioItemId ?? progress.streamId,
-          )] =
-          progress;
+        credentials.server,
+        credentials.username,
+        progress.viewerId,
+        progress.contentType,
+        progress.aioItemId ?? progress.streamId,
+      )] = (
+        credentials,
+        progress,
+      );
       return false;
     }
     final inFlight = _sendPlaybackProgress(credentials, progress);
     _playbackProgressInFlight = inFlight;
-    await inFlight;
+    try {
+      await inFlight;
+    } finally {
+      if (identical(_playbackProgressInFlight, inFlight)) {
+        _playbackProgressInFlight = null;
+      }
+    }
     return true;
   }
 
-  /// Sends [first], then whatever report was queued meanwhile, until the
-  /// queue is empty. Only [first]'s failure reaches its caller.
+  /// Sends [first], then the reports queued meanwhile in arrival order,
+  /// until the queue is empty. Only [first]'s failure reaches its caller.
   Future<void> _sendPlaybackProgress(
     UserCredentials credentials,
     Progress first,
   ) async {
     Object? firstError;
     StackTrace? firstStack;
-    var current = first;
-    var currentCredentials = credentials;
-    try {
-      while (true) {
-        try {
-          await _updateProgressFor(currentCredentials, current);
-        } on Object catch (error, stack) {
-          if (identical(current, first)) {
-            firstError = error;
-            firstStack = stack;
-          }
+    var current = (credentials, first);
+    while (true) {
+      try {
+        await _updateProgressFor(current.$1, current.$2);
+      } on Object catch (error, stack) {
+        if (identical(current.$2, first)) {
+          firstError = error;
+          firstStack = stack;
         }
-        final queued = _queuedPlaybackProgress.entries.firstOrNull;
-        if (queued == null) break;
-        _queuedPlaybackProgress.remove(queued.key);
-        currentCredentials = queued.key.$1;
-        current = queued.value;
       }
-    } finally {
-      _playbackProgressInFlight = null;
+      final queued = _queuedPlaybackProgress.keys.firstOrNull;
+      if (queued == null) break;
+      current = _queuedPlaybackProgress.remove(queued)!;
     }
     if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
   }

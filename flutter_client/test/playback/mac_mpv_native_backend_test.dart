@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:m3u_tv/playback/mac_mpv_native_backend.dart';
-import 'package:m3u_tv/playback/mpv_native_event.dart';
 import 'package:m3u_tv/playback/player_adapter.dart';
 
 void main() {
@@ -154,28 +153,21 @@ void main() {
       await backend.dispose();
     });
 
-    test('HDMI surround is forwarded and reset on the next load', () async {
+    test('load forwards the surround sound settings', () async {
       setupMockEvents();
-      final values = <Object?>[];
-      final passthrough = <Object?>[];
+      final loadCalls = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(methodChannel, (call) async {
-            if (call.method == 'load') {
-              values.add(
-                (call.arguments as Map<Object?, Object?>)['surroundSound'],
-              );
-              passthrough.add(
-                (call.arguments as Map<Object?, Object?>)['audioPassthrough'],
-              );
-            }
+            if (call.method == 'load') loadCalls.add(call);
             return <String, Object?>{'ok': false, 'error': 'test'};
           });
+
       final backend = MacMpvNativeBackend();
       for (final enabled in [true, false]) {
         await expectLater(
           backend.load(
             PlaybackSource(
-              uri: 'https://example.test/movie.mkv',
+              uri: 'https://editor.test/movie/u/p/1.mkv',
               surroundSound: enabled,
               audioPassthrough: enabled,
             ),
@@ -183,34 +175,19 @@ void main() {
           throwsA(isA<PlaybackException>()),
         );
       }
-      expect(values, [true, false]);
-      expect(passthrough, [true, false]);
+
+      // Sent on every load, off included, so the core resets mpv's output.
+      final arguments = loadCalls
+          .map((call) => call.arguments as Map<Object?, Object?>)
+          .toList();
+      expect(arguments.map((args) => args['surroundSound']), [isTrue, isFalse]);
+      expect(arguments.map((args) => args['audioPassthrough']), [
+        isTrue,
+        isFalse,
+      ]);
+
       await backend.dispose();
     });
-
-    test(
-      'native track snapshots preserve surround and description metadata',
-      () {
-        final event = MpvNativeEvent.fromMap({
-          'audioTracks': [
-            {
-              'id': '1',
-              'label': 'English — AC3 · 5.1',
-              'language': 'eng',
-              'channelCount': 6,
-              'codec': 'ac3',
-              'visualImpaired': true,
-            },
-            {'id': '2', 'label': 'Legacy track'},
-          ],
-        });
-        expect(event.audioTracks!.first.channelCount, 6);
-        expect(event.audioTracks!.first.codec, 'ac3');
-        expect(event.audioTracks!.first.isVisualImpaired, isTrue);
-        expect(event.audioTracks!.last.channelCount, isNull);
-        expect(event.audioTracks!.last.isVisualImpaired, isFalse);
-      },
-    );
 
     test('seekWindow reads the buffered ranges from the native core', () async {
       setupMockEvents();

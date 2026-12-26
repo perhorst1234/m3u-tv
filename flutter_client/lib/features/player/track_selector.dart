@@ -28,10 +28,12 @@ class TrackSelector extends StatelessWidget {
     this.hdrEnabled = true,
     this.onHdrEnabledChanged,
     this.onSearchOnlineSubtitles,
+    this.onAddExternalAudio,
     this.audioSyncOffset,
     this.subtitleSyncOffset,
     this.onAdjustAudioSync,
     this.onAdjustSubtitleSync,
+    this.onAdjustSubtitleStyle,
     super.key,
   });
 
@@ -66,6 +68,7 @@ class TrackSelector extends StatelessWidget {
 
   /// Called when the user selects an audio track.
   final ValueChanged<String?> onAudioTrackSelected;
+  final VoidCallback? onAddExternalAudio;
 
   /// Called when the user selects a subtitle track.
   final ValueChanged<String?> onSubtitleTrackSelected;
@@ -93,6 +96,10 @@ class TrackSelector extends StatelessWidget {
   /// subtitles, which hides the row and the long-press shortcut.
   final VoidCallback? onAdjustAudioSync;
   final VoidCallback? onAdjustSubtitleSync;
+
+  /// Open the subtitle style panel. Null when the playing backend can't
+  /// style subtitles, which hides the row.
+  final VoidCallback? onAdjustSubtitleStyle;
 
   bool get _showsSubtitleButton =>
       subtitleTracks.isNotEmpty || onSearchOnlineSubtitles != null;
@@ -183,6 +190,12 @@ class TrackSelector extends StatelessWidget {
       hasSelection: true,
       onSelected: onAudioTrackSelected,
       actions: [
+        if (onAddExternalAudio != null)
+          (
+            icon: Icons.audio_file_outlined,
+            label: 'Eigen audiotrack toevoegen…',
+            action: onAddExternalAudio!,
+          ),
         if (onAdjustAudioSync != null)
           (
             icon: Icons.graphic_eq,
@@ -224,6 +237,12 @@ class TrackSelector extends StatelessWidget {
               formatSyncOffset(l, subtitleSyncOffset ?? Duration.zero),
             ),
             action: onAdjustSubtitleSync!,
+          ),
+        if (onAdjustSubtitleStyle != null)
+          (
+            icon: Icons.format_color_text,
+            label: l.subtitleStyleTitle,
+            action: onAdjustSubtitleStyle!,
           ),
         if (onSearchOnlineSubtitles != null)
           (

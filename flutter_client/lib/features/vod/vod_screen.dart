@@ -23,6 +23,7 @@ import 'package:m3u_tv/shared/media_browsing_widgets.dart';
 import 'package:m3u_tv/shared/media_category_nav.dart';
 import 'package:m3u_tv/shared/media_sort.dart';
 import 'package:m3u_tv/shared/media_sort_dialog.dart';
+import 'package:m3u_tv/shared/trakt_recommendations.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// VOD (Movies) screen with category filtering and poster grid.
@@ -365,9 +366,24 @@ class _VodScreenState extends ConsumerState<VodScreen>
       leading: _buildSortButton(context),
     );
     final content = Expanded(
-      child: isFavoritesTab
-          ? _buildFavoritesContent()
-          : _buildWindowedContent(_window),
+      child: Column(
+        children: [
+          if (!isFavoritesTab && _query.isEmpty)
+            TraktRecommendations(
+              key: ValueKey(
+                ref.watch(appStateControllerProvider).appState.shownPlaylistKey,
+              ),
+              movies: true,
+              categoryId: _selectedCategory,
+              onSelect: (item) => widget.onVodSelect(item as VodItem),
+            ),
+          Expanded(
+            child: isFavoritesTab
+                ? _buildFavoritesContent()
+                : _buildWindowedContent(_window),
+          ),
+        ],
+      ),
     );
 
     return Scaffold(

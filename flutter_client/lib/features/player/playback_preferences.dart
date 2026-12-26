@@ -3,6 +3,25 @@ import 'package:m3u_tv/playback/player_adapter.dart';
 
 const preferEnglishAudio = bool.fromEnvironment('M3U_TV_PREFER_ENGLISH_AUDIO');
 const autoSkipIntro = bool.fromEnvironment('M3U_TV_AUTO_SKIP_INTRO');
+const preferDutchSubtitles = bool.fromEnvironment(
+  'M3U_TV_PREFER_DUTCH_SUBTITLES',
+  defaultValue: true,
+);
+
+PlaybackTrack? preferredDutchSubtitleTrack(List<PlaybackTrack> tracks) {
+  final dutch = tracks
+      .where((track) => _trackLanguage(track) == 'nld')
+      .toList();
+  return dutch
+          .where(
+            (track) => !RegExp(
+              r'\bforced\b',
+              caseSensitive: false,
+            ).hasMatch(track.label),
+          )
+          .firstOrNull ??
+      dutch.firstOrNull;
+}
 
 const preferredAudioLanguageKey = 'preferred_audio_language';
 final _dutchSeries = RegExp(

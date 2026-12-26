@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:m3u_tv/features/player/subtitle_style_panel.dart';
 import 'package:m3u_tv/features/settings/settings_ui.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/services/comskip_settings.dart';
@@ -56,6 +57,8 @@ class PlaybackSettingsPage extends StatelessWidget {
   // Deinterlacing is an mpv filter. Android plays through ExoPlayer, which
   // has no filter chain (mpv there is only a fallback), so hide it there.
   static final bool _showDeinterlaceToggle = !HostPlatform.isAndroid;
+  // Read by the macOS mpv core only.
+  static final bool _showSurroundSoundToggle = HostPlatform.isMacOS;
 
   // Phones and tablets only: a TV has nothing to keep playing behind.
   bool get _showBackgroundAudioToggle =>
@@ -65,6 +68,11 @@ class PlaybackSettingsPage extends StatelessWidget {
   // so there is nothing for Back to minimize to. Matches AppShell's
   // _isNativeMobile: native iOS/Android that isn't a TV.
   bool get _showBackMinimizesToggle =>
+      isTv || !(HostPlatform.isIOS || HostPlatform.isAndroid);
+
+  // Up and Down only arrive from a remote or keyboard, which phones and
+  // tablets don't have.
+  bool get _showLiveUpDownKeys =>
       isTv || !(HostPlatform.isIOS || HostPlatform.isAndroid);
 
   @override
@@ -82,12 +90,13 @@ class PlaybackSettingsPage extends StatelessWidget {
             builder: (context, _) => PlayerSettingsGroup(
               service: viewSettings,
               showVodPlayer: _showVodPlayer,
-              showSurroundSound: HostPlatform.isMacOS,
               showHdr: _showHdrToggle,
               showRefreshRate: _showRefreshRateToggle,
               showDeinterlace: _showDeinterlaceToggle,
+              showSurroundSound: _showSurroundSoundToggle,
               showBackgroundAudio: _showBackgroundAudioToggle,
               showBackMinimizes: _showBackMinimizesToggle,
+              showLiveUpDownKeys: _showLiveUpDownKeys,
               onHandleTopLevelBack: onHandleTopLevelBack,
             ),
           ),
@@ -271,6 +280,7 @@ class PlayerSettingsGroup extends StatelessWidget {
     this.showSurroundSound = false,
     this.showBackgroundAudio = false,
     this.showBackMinimizes = true,
+    this.showLiveUpDownKeys = true,
     this.onHandleTopLevelBack,
   });
 
@@ -282,6 +292,7 @@ class PlayerSettingsGroup extends StatelessWidget {
   final bool showSurroundSound;
   final bool showBackgroundAudio;
   final bool showBackMinimizes;
+  final bool showLiveUpDownKeys;
   final bool Function()? onHandleTopLevelBack;
 
   @override
@@ -289,24 +300,6 @@ class PlayerSettingsGroup extends StatelessWidget {
     final l = AppLocalizations.of(context);
     return SettingsGroup(
       children: [
-        if (showSurroundSound)
-          SettingsSwitchRow(
-            title: l.settingsSurroundSound,
-            subtitle: l.settingsSurroundSoundHint,
-            icon: Icons.surround_sound,
-            locked: service.isEnforced(ViewSettingsService.surroundSoundKey),
-            value: service.surroundSoundSync,
-            onChanged: service.setSurroundSound,
-          ),
-        if (showSurroundSound && service.surroundSoundSync)
-          SettingsSwitchRow(
-            title: l.settingsAudioPassthrough,
-            subtitle: l.settingsAudioPassthroughHint,
-            icon: Icons.speaker_group_outlined,
-            locked: service.isEnforced(ViewSettingsService.audioPassthroughKey),
-            value: service.audioPassthroughSync,
-            onChanged: service.setAudioPassthrough,
-          ),
         if (showVodPlayer)
           SettingsRow(
             title: l.settingsVodPlayer,
@@ -359,6 +352,24 @@ class PlayerSettingsGroup extends StatelessWidget {
             value: service.deinterlaceSync,
             onChanged: service.setDeinterlace,
           ),
+        if (showSurroundSound)
+          SettingsSwitchRow(
+            title: l.settingsSurroundSound,
+            locked: service.isEnforced(ViewSettingsService.surroundSoundKey),
+            subtitle: l.settingsSurroundSoundHint,
+            icon: Icons.surround_sound_outlined,
+            value: service.surroundSoundSync,
+            onChanged: service.setSurroundSound,
+          ),
+        if (showSurroundSound && service.surroundSoundSync)
+          SettingsSwitchRow(
+            title: l.settingsAudioPassthrough,
+            locked: service.isEnforced(ViewSettingsService.audioPassthroughKey),
+            subtitle: l.settingsAudioPassthroughHint,
+            icon: Icons.speaker_group_outlined,
+            value: service.audioPassthroughSync,
+            onChanged: service.setAudioPassthrough,
+          ),
         SettingsSwitchRow(
           title: l.settingsHideOverlayOnStart,
           locked: service.isEnforced(ViewSettingsService.hideOverlayOnStartKey),
@@ -377,6 +388,45 @@ class PlayerSettingsGroup extends StatelessWidget {
             icon: Icons.picture_in_picture_alt_outlined,
             value: service.backMinimizesPlayerSync,
             onChanged: service.setBackMinimizesPlayer,
+          ),
+        SettingsRow(
+          title: l.subtitleStyleTitle,
+          subtitle: l.settingsSubtitleStyleSubtitle,
+          icon: Icons.format_color_text,
+          trailing: const SettingsChevron(),
+          onTap: () => unawaited(
+            showSubtitleStylePanel(
+              context,
+              initial: service.subtitleStyleSync,
+              onChanged: (style) => unawaited(service.setSubtitleStyle(style)),
+              showPreview: true,
+            ),
+          ),
+        ),
+        if (showLiveUpDownKeys)
+          SettingsRow(
+            title: l.settingsLiveUpDownKeys,
+            locked: service.isEnforced(ViewSettingsService.liveUpDownKeysKey),
+            subtitle: _liveUpDownKeysLabel(l, service.liveUpDownKeysSync),
+            icon: Icons.swap_vert,
+            trailing: const SettingsChevron(),
+            onTap: () => unawaited(
+              pushSettingsPicker<LiveUpDownKeys>(
+                context,
+                title: (context) =>
+                    AppLocalizations.of(context).settingsLiveUpDownKeys,
+                onBack: onHandleTopLevelBack,
+                selected: service.liveUpDownKeysSync,
+                options: [
+                  for (final mode in LiveUpDownKeys.values)
+                    SettingsPickerOption(
+                      value: mode,
+                      label: _liveUpDownKeysLabel(l, mode),
+                    ),
+                ],
+                onSelected: service.setLiveUpDownKeys,
+              ),
+            ),
           ),
         if (showBackgroundAudio)
           SettingsSwitchRow(
@@ -398,4 +448,14 @@ String _vodPlayerLabel(
 ) => switch (preference) {
   VodPlayerPreference.exoPlayerFirst => l.settingsVodPlayerExoPlayerFirst,
   VodPlayerPreference.mpv => l.settingsVodPlayerMpv,
+};
+
+String _liveUpDownKeysLabel(
+  AppLocalizations l,
+  LiveUpDownKeys mode,
+) => switch (mode) {
+  LiveUpDownKeys.showControls => l.settingsLiveUpDownKeysShowControls,
+  LiveUpDownKeys.changeChannel => l.settingsLiveUpDownKeysChangeChannel,
+  LiveUpDownKeys.changeChannelReversed =>
+    l.settingsLiveUpDownKeysChangeChannelReversed,
 };

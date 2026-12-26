@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, listEquals, mapEquals;
+import 'package:flutter/gestures.dart' show GestureBinding, PointerSignalEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,9 +24,12 @@ import 'package:m3u_tv/features/live_tv/live_tv_screen.dart';
 import 'package:m3u_tv/features/notifications/notifications_screen.dart';
 import 'package:m3u_tv/features/player/player_screen.dart';
 import 'package:m3u_tv/features/player/resume_modal.dart';
+import 'package:m3u_tv/features/player/wakelock_controller.dart';
 import 'package:m3u_tv/features/requests/request_screen.dart';
 import 'package:m3u_tv/features/search/search_screen.dart';
 import 'package:m3u_tv/features/series/series_screen.dart';
+import 'package:m3u_tv/features/settings/account_dialog.dart';
+import 'package:m3u_tv/features/settings/sections/parental_controls_page.dart';
 import 'package:m3u_tv/features/settings/sections/playlists_page.dart';
 import 'package:m3u_tv/features/settings/sections/storage_page.dart';
 import 'package:m3u_tv/features/settings/settings_screen.dart';
@@ -47,6 +51,7 @@ import 'package:m3u_tv/services/desktop_fullscreen_service.dart';
 import 'package:m3u_tv/services/desktop_notification_presenter.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/dvr_actions.dart';
+import 'package:m3u_tv/services/live_sports_scores.dart';
 import 'package:m3u_tv/services/memory_watchdog.dart';
 import 'package:m3u_tv/services/sports_models.dart';
 import 'package:m3u_tv/services/tv_notification_service.dart';
@@ -138,6 +143,41 @@ class AppShell extends ConsumerStatefulWidget {
 class AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
   bool _sidebarActive = false;
+  bool _accountDialogOpen = false;
+  bool _loginPromptScheduled = false;
+
+  void _maybePromptLogin() {
+    if (!mounted ||
+        !_appState.hasBooted ||
+        _appState.isBootstrapping ||
+        _appState.isConfigured ||
+        _loginPromptScheduled ||
+        _accountDialogOpen) {
+      return;
+    }
+    _loginPromptScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loginPromptScheduled = false;
+      if (mounted && !_appState.isBootstrapping && !_appState.isConfigured) {
+        unawaited(_showAccountDialog());
+      }
+    });
+  }
+
+  Future<void> _showAccountDialog() async {
+    if (_accountDialogOpen || !mounted) return;
+    _accountDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: _appState.isConfigured,
+        builder: (_) =>
+            AccountDialog(appState: _appState, deviceType: widget.deviceType),
+      );
+    } finally {
+      _accountDialogOpen = false;
+    }
+  }
 
   // Counter rather than a bool: nested detail scaffolds (e.g. a Requests
   // detail pushed from within a modal flow) can overlap briefly during a
@@ -305,6 +345,13 @@ class AppShellState extends ConsumerState<AppShell>
     );
     _unreadCount = _appState.unreadNotificationCount;
     _appState.addListener(_onAppStateChanged);
+    _maybePromptLogin();
+    HardwareKeyboard.instance.addHandler(_noteParentalControlsActivity);
+    PlatformWakelockController.isHeld.addListener(_onPlaybackHeldChanged);
+    _onPlaybackHeldChanged();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(
+      _noteParentalControlsPointer,
+    );
     _appState.viewSettingsService.addListener(_onAppStateChanged);
     _tvNotificationSub = _appState.tvNotifications.listen(_onTvNotification);
     _epgSweepIndicator = EpgSweepIndicatorController(
@@ -517,6 +564,7 @@ class AppShellState extends ConsumerState<AppShell>
 
   void _onAppStateChanged() {
     if (!mounted) return;
+    _maybePromptLogin();
     _configureWatchStatus();
     final newRoutes = _mainRoutes;
     _syncSidebarFocusNodes(newRoutes);
@@ -652,9 +700,42 @@ class AppShellState extends ConsumerState<AppShell>
     );
   }
 
+  /// Any key press or touch pushes back parental controls' idle re-lock.
+  /// Never handles the event.
+  bool _noteParentalControlsActivity(KeyEvent event) {
+    _appState.parentalControls.noteActivity();
+    return false;
+  }
+
+  /// Whether the full-screen player is in picture-in-picture: the app is
+  /// still in use then, even in the background.
+  bool _playerInPictureInPicture = false;
+
+  void _onPictureInPictureDismissedInBackground() {
+    _playerInPictureInPicture = false;
+    _appState.parentalControls.lock();
+  }
+
+  void _onPlaybackHeldChanged() {
+    _appState.parentalControls.setPlaybackActive(
+      active: PlatformWakelockController.isHeld.value,
+    );
+  }
+
+  void _noteParentalControlsPointer(PointerEvent event) {
+    if (event is PointerDownEvent || event is PointerSignalEvent) {
+      _appState.parentalControls.noteActivity();
+    }
+  }
+
   @override
   void dispose() {
     unawaited(_systemUiPolicy.applyBrowsing());
+    HardwareKeyboard.instance.removeHandler(_noteParentalControlsActivity);
+    PlatformWakelockController.isHeld.removeListener(_onPlaybackHeldChanged);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(
+      _noteParentalControlsPointer,
+    );
     _backExitTimer?.cancel();
     _tvNotificationSub?.cancel().ignore();
     _epgSweepProgressSub?.cancel().ignore();
@@ -707,6 +788,15 @@ class AppShellState extends ConsumerState<AppShell>
             (state == AppLifecycleState.hidden ||
                 state == AppLifecycleState.inactive))) {
       _awayFromForeground = true;
+    }
+    if ((state == AppLifecycleState.paused && !_playerInPictureInPicture) ||
+        (widget.deviceType == DeviceType.desktop &&
+            state == AppLifecycleState.hidden)) {
+      // Unlocked parental controls last only while the app is in use.
+      // Watching in picture-in-picture still counts, as on Android, where
+      // it never reaches `paused`: closing the window without coming back
+      // locks then (_onPictureInPictureDismissedInBackground).
+      _appState.parentalControls.lock();
     }
     if (state == AppLifecycleState.detached && _playerArgs != null) {
       // Android: the activity closed but the app keeps running (Android
@@ -1435,6 +1525,13 @@ class AppShellState extends ConsumerState<AppShell>
     _watchPlaybackSub = null;
     if (!mounted) return;
     _watchStatus.setPlaying(null, null);
+    if (_playerInPictureInPicture &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      // Closed while watching in picture-in-picture in the background: the
+      // app is no longer in use.
+      _appState.parentalControls.lock();
+    }
+    _playerInPictureInPicture = false;
     setState(() {
       _playerArgs = null;
       _playerOrchestrator = null;
@@ -1515,7 +1612,12 @@ class AppShellState extends ConsumerState<AppShell>
       return true;
     }
     if (_handleBackPress()) return true;
-    return _usesExplicitBackExit && _handleRootBack();
+    if (_usesExplicitBackExit) return _handleRootBack();
+    // Nothing to do here: leave the key unhandled so the platform falls back
+    // to popRoute (tvOS sends it on Menu release only when no handler took
+    // the key), and clear the echo stamp so that popRoute is not dropped.
+    _lastBackSource = null;
+    return false;
   }
 
   void _openChannel(Channel channel, {String? sportsFixtureKey}) {
@@ -1561,6 +1663,20 @@ class AppShellState extends ConsumerState<AppShell>
       return;
     }
   }
+
+  /// A followed team's live game picked in the player. Channel up and down
+  /// then step through every channel, not the list the last one came from.
+  void _openSportsChannel(Channel channel) {
+    _setChannelContext(_allChannelsContext);
+    _openChannel(channel);
+  }
+
+  LiveSportsScores _createSportsScores() => LiveSportsScores(
+    service: ref.read(sportsServiceProvider),
+    repository: ref.read(catalogRepositoryProvider),
+    settings: _appState.sportsSettings,
+    capability: () => _appState.sportsCapability,
+  );
 
   /// Opens the EPG preview's playing channel full screen on the preview's
   /// own player (see [LiveTvScreen.onPreviewHandoff]). Synchronous: the
@@ -1666,7 +1782,7 @@ class AppShellState extends ConsumerState<AppShell>
     final channel = await channels.byId(streamId);
     if (!mounted || channel == null || !identical(args, _playerArgs)) return;
 
-    final activeRecording = _appState.dvrRecordings.firstWhereOrNull(
+    final activeRecording = _appState.allDvrRecordings.firstWhereOrNull(
       (r) => r.channelId == channel.id && r.isInProgress,
     );
     if (activeRecording != null) {
@@ -1680,7 +1796,7 @@ class AppShellState extends ConsumerState<AppShell>
     if (_appState.recordingChannelIds.contains(channel.id)) {
       await _appState.refreshDvrRecordings();
       if (!mounted) return;
-      final refreshed = _appState.dvrRecordings.firstWhereOrNull(
+      final refreshed = _appState.allDvrRecordings.firstWhereOrNull(
         (r) => r.channelId == channel.id && r.isInProgress,
       );
       if (refreshed != null) {
@@ -2394,6 +2510,11 @@ class AppShellState extends ConsumerState<AppShell>
             epgRefreshOptions: AppStateController.epgRefreshOptions,
             onEpgRefreshIntervalChanged: _appState.setEpgRefreshInterval,
           ),
+          parentalControls: ParentalControlsManagement(
+            controls: _appState.parentalControls,
+            source: () => _appState.parentalControlsSource,
+            categoriesOf: _appState.allCategoriesOf,
+          ),
         ),
       ),
       _ => PlaceholderScreen(title: AppLocalizations.of(context).navHome),
@@ -2522,6 +2643,23 @@ class AppShellState extends ConsumerState<AppShell>
             touch: isTouchDeviceType(widget.deviceType),
             hidden: playerOpen && !playerFloating,
           ),
+          if (!playerOpen && !_fullScreenDetailActive)
+            Positioned(
+              top:
+                  MediaQuery.paddingOf(context).top +
+                  (_isMacDesktopWindow ? _kMacTitlebarInset : 0) +
+                  8,
+              right: 12,
+              child: Material(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'Account',
+                  onPressed: _showAccountDialog,
+                  icon: const Icon(Icons.account_circle_outlined),
+                ),
+              ),
+            ),
           ?playerLayer,
         ],
       ),
@@ -2595,6 +2733,13 @@ class AppShellState extends ConsumerState<AppShell>
                   ? _handleLiveStreamEnded
                   : null,
               onNextChannel: args.type == 'live' ? _openNextChannel : null,
+              createSportsScores:
+                  args.type == 'live' && _appState.sportsCapability != null
+                  ? _createSportsScores
+                  : null,
+              onSportsChannelSelect: args.type == 'live'
+                  ? _openSportsChannel
+                  : null,
               onPreviousChannel: args.type == 'live'
                   ? _openPreviousChannel
                   : null,
@@ -2606,6 +2751,10 @@ class AppShellState extends ConsumerState<AppShell>
                   ? _handleRecordButtonTap
                   : null,
               onTrackDialogVisibilityChanged: _setPlayerModalDialogVisible,
+              onPictureInPictureChanged: (active) =>
+                  _playerInPictureInPicture = active,
+              onPictureInPictureDismissedInBackground:
+                  _onPictureInPictureDismissedInBackground,
               isRecordingCurrentChannel:
                   args.type == 'live' &&
                   recordingChannelIds.contains(args.streamId),
@@ -3063,9 +3212,18 @@ class _BackAction extends Action<_BackIntent> {
   final bool Function() onBack;
 
   @override
-  Object? invoke(_BackIntent intent) {
-    onBack();
-    return null;
+  bool invoke(_BackIntent intent) => onBack();
+
+  // An unhandled Back is reported to the platform only on iOS-family
+  // platforms: tvOS then sends popRoute on Menu release, which exits to the
+  // Home screen from the top level. Android delivers popRoute alongside the
+  // key regardless, and an unhandled Escape makes macOS beep.
+  @override
+  KeyEventResult toKeyEventResult(_BackIntent intent, bool invokeResult) {
+    if (!invokeResult && defaultTargetPlatform == TargetPlatform.iOS) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    return KeyEventResult.handled;
   }
 }
 

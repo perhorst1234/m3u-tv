@@ -30,8 +30,8 @@ def create_appcast(archive, signature, version, build):
     ET.SubElement(item, f"{{{SPARKLE}}}minimumSystemVersion").text = "12.0"
     ET.SubElement(item, "pubDate").text = format_datetime(datetime.now(timezone.utc), usegmt=True)
     ET.SubElement(item, "description").text = (
-        "Persoonlijke Mac-update met surroundgeluid, Dolby Digital/DTS-doorgifte "
-        "en automatische updates vanuit de app."
+        "M3U TV 1.5.0 met directe login, aparte Trakt-accounts, aanbevelingen per "
+        "mediatype, Nederlandse ondertitels en eigen audiotracks."
     )
     ET.SubElement(item, "enclosure", {
         "url": f"{RELEASES}/personal-macos-{build}/{quote(archive.name, safe='')}",

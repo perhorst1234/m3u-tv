@@ -41,6 +41,7 @@ NAME="m3u-tv-v${VERSION}-web"
 STAGE="build/web"
 
 bash scripts/fetch-web-assets.sh
+bash scripts/fetch-live-ad-assets.sh
 
 flutter build web \
   --release \
@@ -50,7 +51,9 @@ flutter build web \
   --no-source-maps \
   --base-href /m3u-tv/ \
   --build-name "$VERSION" \
-  --build-number "$BUILD_NUMBER"
+  --build-number "$BUILD_NUMBER" \
+  --dart-define=M3U_TV_PREFER_ENGLISH_AUDIO=true \
+  --dart-define=M3U_TV_AUTO_SKIP_INTRO=true
 
 rm -f "$STAGE/.last_build_id" "$STAGE/.web_assets"
 # The renderer's debug symbol files (about 8 MB) aren't loaded at runtime.

@@ -13,6 +13,25 @@ abstract class SecureStorage {
   Future<void> delete(String key);
 }
 
+/// Keeps one account's credentials separate while using the platform store.
+class AccountSecureStorage implements SecureStorage {
+  AccountSecureStorage(this.delegate, String account)
+    : prefix = 'account_${Uri.encodeComponent(account)}_';
+
+  final SecureStorage delegate;
+  final String prefix;
+
+  @override
+  Future<String?> read(String key) => delegate.read('$prefix$key');
+
+  @override
+  Future<void> write(String key, String value) =>
+      delegate.write('$prefix$key', value);
+
+  @override
+  Future<void> delete(String key) => delegate.delete('$prefix$key');
+}
+
 extension ConditionalSecureStorageWrite on SecureStorage {
   Future<bool> writeIfCurrent(
     String key,

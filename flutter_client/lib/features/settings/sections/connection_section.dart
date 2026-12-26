@@ -74,8 +74,11 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody>
 
   bool get _hasSavedPlaylists => widget.savedPlaylists.isNotEmpty;
 
-  TabController _createTabController() =>
-      TabController(length: _hasSavedPlaylists ? 3 : 2, vsync: this);
+  TabController _createTabController() => TabController(
+    length: _hasSavedPlaylists ? 3 : 2,
+    initialIndex: _hasSavedPlaylists ? 0 : 1,
+    vsync: this,
+  );
 
   @override
   void initState() {

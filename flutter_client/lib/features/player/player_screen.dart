@@ -18,6 +18,8 @@ import 'package:m3u_tv/features/player/player_shortcuts.dart';
 import 'package:m3u_tv/features/player/player_skip_prompts.dart';
 import 'package:m3u_tv/features/player/player_skip_segments.dart';
 import 'package:m3u_tv/features/player/player_source_settings.dart';
+import 'package:m3u_tv/features/player/player_sports_scores.dart';
+import 'package:m3u_tv/features/player/subtitle_style_panel.dart';
 import 'package:m3u_tv/features/player/sync_offset_bar.dart';
 import 'package:m3u_tv/features/player/up_next_overlay.dart';
 import 'package:m3u_tv/features/player/wakelock_controller.dart';
@@ -37,6 +39,7 @@ import 'package:m3u_tv/services/desktop_fullscreen_service.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/epg_service.dart';
 import 'package:m3u_tv/services/introdb_settings.dart';
+import 'package:m3u_tv/services/live_sports_scores.dart';
 import 'package:m3u_tv/services/online_subtitle_service.dart';
 import 'package:m3u_tv/services/online_subtitle_settings.dart';
 import 'package:m3u_tv/services/sports_models.dart';
@@ -117,6 +120,8 @@ class PlayerScreen extends StatefulWidget {
     this.fetchDvrRecording,
     this.onRecordProgram,
     this.onTrackDialogVisibilityChanged,
+    this.onPictureInPictureChanged,
+    this.onPictureInPictureDismissedInBackground,
     this.backController,
     this.onBackKey,
     this.isRecordingCurrentChannel = false,
@@ -126,6 +131,8 @@ class PlayerScreen extends StatefulWidget {
     this.surfaceKey,
     this.releasesOrchestratorOnDispose,
     this.nowPlayingBridge,
+    this.createSportsScores,
+    this.onSportsChannelSelect,
     super.key,
   });
 
@@ -200,6 +207,14 @@ class PlayerScreen extends StatefulWidget {
   final Future<void> Function(EpgProgram program)? onRecordProgram;
   final ValueChanged<bool>? onTrackDialogVisibilityChanged;
 
+  /// The player went into (true) or came out of (false) picture-in-picture.
+  final ValueChanged<bool>? onPictureInPictureChanged;
+
+  /// iOS: the picture-in-picture window was closed without coming back to
+  /// the app, so the app is now simply in the background (the `paused` it
+  /// skipped while picture-in-picture was up).
+  final VoidCallback? onPictureInPictureDismissedInBackground;
+
   /// Attached to this player's Back handling while it is mounted.
   final PlayerBackController? backController;
 
@@ -217,6 +232,14 @@ class PlayerScreen extends StatefulWidget {
   /// user has to fight the OS's rotation lock to get a usable landscape
   /// view otherwise.
   final bool isHandheld;
+
+  /// Makes this player's live scores (see [LiveSportsScores]); null where
+  /// the editor's Sports integration is off.
+  final LiveSportsScores Function()? createSportsScores;
+
+  /// Plays a followed team's live game picked from the score buttons above
+  /// the controls; null hides them.
+  final ValueChanged<Channel>? onSportsChannelSelect;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -297,6 +320,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isSubtitleTrackSelectionKnown = false;
   (PlaybackSource, PlaybackBackend)? _audioPreferenceApplied;
   bool _audioTrackManuallySelected = false;
+  bool _subtitleTrackManuallySelected = false;
+  (PlaybackSource, PlaybackBackend)? _subtitlePreferenceApplied;
   late bool _hdrEnabled = widget.viewSettingsService?.hdrEnabledSync ?? true;
 
   /// The sync offsets for what's playing, and the channel or title they're
@@ -311,6 +336,19 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool get _backMinimizes =>
       widget.onMinimize != null &&
       (widget.viewSettingsService?.backMinimizesPlayerSync ?? false);
+  LiveUpDownKeys get _liveUpDownKeys =>
+      widget.viewSettingsService?.liveUpDownKeysSync ??
+      LiveUpDownKeys.showControls;
+
+  /// Up and Down change channel on live TV while the controls are hidden,
+  /// when Settings says so. With the controls up they still move focus.
+  /// The error screen hides the controls without clearing _overlayVisible
+  /// (its hide timer only runs while playing), so it counts as hidden here.
+  bool get _upDownChangesChannel =>
+      _isLive &&
+      (!_overlayVisible || _errorMessage != null) &&
+      widget.onNextChannel != null &&
+      _liveUpDownKeys != LiveUpDownKeys.showControls;
 
   EpgCurrentNext? _epgData;
 
@@ -362,6 +400,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   late bool _overlayVisible = !_hideOverlayOnStart;
   bool _trackDialogVisible = false;
   bool _dvrSchedulePending = false;
+
+  // An Up/Down channel change keeps the controls hidden on the new channel,
+  // so the next press changes channel again, and shows just its info card
+  // for a moment instead. Pending until the new channel opens.
+  bool _channelZapPending = false;
+  bool _zapInfoVisible = false;
+  Timer? _zapInfoTimer;
+  static const Duration _zapInfoTimeout = Duration(seconds: 4);
 
   // Android system Picture-in-Picture (entered via MainActivity's
   // onUserLeaveHint while this screen is the active route). The transport
@@ -426,6 +472,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   PlatformViewProvider? _reopenPlatformView;
 
   bool get _isLive => widget.args.type == 'live';
+
+  LiveSportsScores? _sportsScores;
+
+  /// Scores poll only for a live channel shown full size: the floating
+  /// player is just the picture.
+  void _syncSportsScoresChannel() {
+    _sportsScores?.channelId = _isLive && !widget.minimized
+        ? widget.args.streamId
+        : null;
+  }
+
+  void _onSportsScoresChanged() {
+    if (mounted) setState(() {});
+  }
+
   bool get _canSeek =>
       !_isLive && _duration > Duration.zero && !_seekBlockedByTranscode;
 
@@ -506,6 +567,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     // shouldn't let the screen sleep. Enabled here, disabled in dispose().
     unawaited(widget.wakelockController.enable());
     widget.backController?._handler = _handleBack;
+    _sportsScores = widget.createSportsScores?.call()
+      ?..addListener(_onSportsScoresChanged);
+    _syncSportsScoresChannel();
+    widget.viewSettingsService?.addListener(_applySubtitleStyle);
+    _applySubtitleStyle();
     HardwareKeyboard.instance.addHandler(_handleTransportKey);
     if (HostPlatform.isAndroid || HostPlatform.isIOS) {
       _pipChannel.setMethodCallHandler(_handlePipChannelCall);
@@ -676,10 +742,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (oldWidget.minimized != widget.minimized) {
       _onMinimizedChanged();
     }
+    _syncSportsScoresChannel();
     if (_isSamePlaybackSession(oldWidget.args, widget.args)) return;
 
     _reportFinalProgress(player: oldWidget);
     _lastReportedProgress = null;
+    final zapped = _channelZapPending;
+    _channelZapPending = false;
     if (_scrobbleActive) _scrobbleFor(oldWidget.args, 'stop');
     _scrobbleActive = false;
     _failureReported = false;
@@ -713,7 +782,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _selectedAudioTrackId = null;
       _selectedSubtitleTrackId = null;
       _epgData = null;
-      _overlayVisible = !_hideOverlayOnStart;
+      _overlayVisible = !_hideOverlayOnStart && !zapped;
+      _zapInfoVisible = zapped;
       _skips.reset();
       _upNextVisible = false;
       _upNextDismissed = false;
@@ -728,10 +798,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     unawaited(_openSwitchedSource(widget.args));
     _startLoadingTimeout();
     _scheduleOverlayHide();
+    _scheduleZapInfoHide();
     _loadSkipSegments(widget.args);
     unawaited(_initUpNext(widget.args));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _overlayVisible) _focusControlsOrScreen();
+      // After an Up/Down change the screen needs focus back for the next
+      // press, e.g. from the error screen's button.
+      if (mounted && (_overlayVisible || zapped)) _focusControlsOrScreen();
     });
   }
 
@@ -1056,6 +1129,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     HardwareKeyboard.instance.removeHandler(_handleTransportKey);
     WidgetsBinding.instance.removeObserver(this);
     _nowPlaying.detach(this);
+    _sportsScores
+      ?..removeListener(_onSportsScoresChanged)
+      ..dispose();
+    widget.viewSettingsService?.removeListener(_applySubtitleStyle);
     // A new session's player can mount before this one unmounts, so only
     // detach what is still ours.
     final backController = widget.backController;
@@ -1078,6 +1155,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _videoSurfaceSettleTimer?.cancel();
     _videoSurfaceMaxHoldTimer?.cancel();
     _overlayHideTimer?.cancel();
+    _zapInfoTimer?.cancel();
     _progressTimer?.cancel();
     _positionTimer?.cancel();
     _epgTimer?.cancel();
@@ -1119,6 +1197,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _openSource(PlayerArgs args) {
     _audioTrackManuallySelected = false;
+    _subtitleTrackManuallySelected = false;
+    _subtitlePreferenceApplied = null;
     var source = args.toPlaybackSource();
     if (args.type == 'vod' || args.type == 'series') {
       source = source.copyWith(
@@ -1298,6 +1378,43 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  /// The saved style, applied now and on every change (the panel saves as
+  /// it goes, so the video shows each one). The orchestrator ignores a
+  /// style it already has.
+  void _applySubtitleStyle() {
+    final style = widget.viewSettingsService?.subtitleStyleSync;
+    unawaited(
+      widget.orchestrator
+          .setSubtitleStyle(style)
+          .catchError(
+            (Object error) => debugPrint('Subtitle style: set failed: $error'),
+          ),
+    );
+  }
+
+  bool get _supportsSubtitleStyle =>
+      widget.viewSettingsService != null &&
+      widget.orchestrator.activeSubtitleStyleProvider != null;
+
+  void _adjustSubtitleStyle() {
+    final settings = widget.viewSettingsService;
+    if (settings == null) return;
+    _handleTrackDialogVisibilityChanged(true);
+    // Same as the sync bar: the panel replaces the OSD, so the subtitles
+    // it changes stay in view.
+    if (_overlayVisible) setState(() => _overlayVisible = false);
+    unawaited(
+      showSubtitleStylePanel(
+        context,
+        initial: settings.subtitleStyleSync,
+        onChanged: (style) => unawaited(settings.setSubtitleStyle(style)),
+      ).whenComplete(() {
+        _handleTrackDialogVisibilityChanged(false);
+        if (!_disposed && mounted) _showOverlay();
+      }),
+    );
+  }
+
   void _setSyncOffset(SyncOffsetKind kind, Duration offset) {
     final isAudio = kind == SyncOffsetKind.audio;
     setState(
@@ -1426,6 +1543,14 @@ class _PlayerScreenState extends State<PlayerScreen>
           if (mounted && !_overlayVisible) _screenFocusNode.requestFocus();
         });
       }
+    });
+  }
+
+  void _scheduleZapInfoHide() {
+    _zapInfoTimer?.cancel();
+    if (!_zapInfoVisible) return;
+    _zapInfoTimer = Timer(_zapInfoTimeout, () {
+      if (!_disposed && mounted) setState(() => _zapInfoVisible = false);
     });
   }
 
@@ -1577,6 +1702,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _skips.clearPendingComskipSeek();
     }
     _applyPreferredAudio(state);
+    _applyPreferredSubtitle(state);
     _skips.check();
     _checkUpNext();
     _trackLivePause(state.status);
@@ -2269,20 +2395,30 @@ class _PlayerScreenState extends State<PlayerScreen>
   static const Duration _channelChangeDebounce = Duration(milliseconds: 400);
   DateTime? _lastChannelChangeAt;
 
-  void _handleNextChannel() {
-    final now = DateTime.now();
+  bool _acceptChannelChange() {
+    final now = clock.now();
     final last = _lastChannelChangeAt;
-    if (last != null && now.difference(last) < _channelChangeDebounce) return;
+    if (last != null && now.difference(last) < _channelChangeDebounce) {
+      return false;
+    }
     _lastChannelChangeAt = now;
-    widget.onNextChannel?.call();
+    return true;
+  }
+
+  void _handleNextChannel() {
+    if (_acceptChannelChange()) widget.onNextChannel?.call();
   }
 
   void _handlePreviousChannel() {
-    final now = DateTime.now();
-    final last = _lastChannelChangeAt;
-    if (last != null && now.difference(last) < _channelChangeDebounce) return;
-    _lastChannelChangeAt = now;
-    widget.onPreviousChannel?.call();
+    if (_acceptChannelChange()) widget.onPreviousChannel?.call();
+  }
+
+  void _handleArrowChannelChange({required bool up}) {
+    final next = up == (_liveUpDownKeys == LiveUpDownKeys.changeChannel);
+    final change = next ? widget.onNextChannel : widget.onPreviousChannel;
+    if (change == null || !_acceptChannelChange()) return;
+    _channelZapPending = true;
+    change();
   }
 
   void _seekTo(Duration position) {
@@ -2467,12 +2603,56 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  void _applyPreferredSubtitle(PlaybackState state) {
+    if (!preferDutchSubtitles ||
+        _subtitleTrackManuallySelected ||
+        state.subtitleTracks.isEmpty ||
+        (widget.args.type != 'vod' && widget.args.type != 'series') ||
+        state.source == null ||
+        widget.orchestrator.activeBackend != state.backend) {
+      return;
+    }
+    final session = (state.source!, state.backend);
+    if (_subtitlePreferenceApplied == session) return;
+    _subtitlePreferenceApplied = session;
+    final preferred = preferredDutchSubtitleTrack(state.subtitleTracks);
+    if (state.isSubtitleTrackSelectionKnown &&
+        state.selectedSubtitleTrackId == preferred?.id) {
+      return;
+    }
+    unawaited(
+      widget.orchestrator.setSubtitleTrack(preferred?.id).catchError((
+        Object _,
+      ) {
+        debugPrint('Could not apply the Dutch subtitle preference');
+      }),
+    );
+  }
+
+  Future<void> _addExternalAudio() async {
+    final provider = widget.orchestrator.activeExternalAudioProvider;
+    if (provider == null) return;
+    _audioTrackManuallySelected = true;
+    try {
+      await provider.chooseExternalAudio();
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Het audiobestand kon niet worden toegevoegd.'),
+          ),
+        );
+      }
+    }
+  }
+
   void _handleAudioTrackSelected(String? trackId) {
     _audioTrackManuallySelected = true;
     unawaited(widget.orchestrator.setAudioTrack(trackId));
   }
 
   void _handleSubtitleTrackSelected(String? trackId) {
+    _subtitleTrackManuallySelected = true;
     unawaited(widget.orchestrator.setSubtitleTrack(trackId));
   }
 
@@ -2572,6 +2752,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       case 'pipModeChanged':
         final isInPip = call.arguments as bool;
         setState(() => _isInPictureInPicture = isInPip);
+        widget.onPictureInPictureChanged?.call(isInPip);
         if (isInPip) {
           _hideOverlay();
         } else {
@@ -2585,6 +2766,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (WidgetsBinding.instance.lifecycleState !=
             AppLifecycleState.resumed) {
           _enterBackground();
+          widget.onPictureInPictureDismissedInBackground?.call();
         }
       case 'pipSetPlaying':
         // Same rules as the lock screen's Play and Pause.
@@ -2627,7 +2809,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     // No extra intro-db handling needed here - the intro-db prompt's
     // visibility is derived from `_overlayVisible`, so this setState alone re-shows the
     // prompt (without restarting its countdown) if one is still pending.
-    setState(() => _overlayVisible = true);
+    _channelZapPending = false;
+    _zapInfoTimer?.cancel();
+    setState(() {
+      _overlayVisible = true;
+      _zapInfoVisible = false;
+    });
     _scheduleOverlayHide();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _overlayVisible) _focusControlsOrScreen();
@@ -2741,6 +2928,12 @@ class _PlayerScreenState extends State<PlayerScreen>
             LogicalKeySet(LogicalKeyboardKey.arrowRight):
                 const PlayerSeekForwardIntent(),
           },
+          if (_upDownChangesChannel) ...{
+            LogicalKeySet(LogicalKeyboardKey.arrowUp):
+                const PlayerArrowChannelIntent(up: true),
+            LogicalKeySet(LogicalKeyboardKey.arrowDown):
+                const PlayerArrowChannelIntent(up: false),
+          },
         },
         child: Actions(
           actions: <Type, Action<Intent>>{
@@ -2752,6 +2945,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             ),
             PlayerChannelDownIntent: PlayerChannelChangeAction(
               _handlePreviousChannel,
+            ),
+            PlayerArrowChannelIntent: PlayerArrowChannelAction(
+              (up) => _handleArrowChannelChange(up: up),
             ),
           },
           child: Focus(
@@ -2771,7 +2967,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                     key == LogicalKeyboardKey.goBack ||
                     isDesktopBackspaceBack(event, HardwareKeyboard.instance);
                 final isStop = key == LogicalKeyboardKey.mediaStop;
-                if (!isBack && !isStop) _showOverlay();
+                // Changes channel instead (see the Shortcuts above).
+                final isChannelArrow =
+                    _upDownChangesChannel &&
+                    (key == LogicalKeyboardKey.arrowUp ||
+                        key == LogicalKeyboardKey.arrowDown);
+                if (!isBack && !isStop && !isChannelArrow) _showOverlay();
               }
               return KeyEventResult.ignored;
             },
@@ -2848,6 +3049,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ? 420.0 * fontScale
                           : desktopMaxWidth);
                 final skipPrompt = _buildSkipPrompt(context);
+                final followedGames =
+                    _sportsScores?.followed ?? const <FollowedLiveGame>[];
+                final onSportsChannelSelect = widget.onSportsChannelSelect;
+                final followedGamesPrompt =
+                    _isLive &&
+                        onSportsChannelSelect != null &&
+                        followedGames.isNotEmpty
+                    ? FollowedLiveGamesRow(
+                        games: followedGames,
+                        onSelect: onSportsChannelSelect,
+                      )
+                    : null;
                 final upNextPrompt = (_upNextVisible && _nextEpisode != null)
                     ? UpNextOverlay(
                         eyebrowLabel: AppLocalizations.of(context).playerUpNext,
@@ -3107,6 +3320,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                               isSubtitleTrackSelectionKnown:
                                   _isSubtitleTrackSelectionKnown,
                               onAudioTrackSelected: _handleAudioTrackSelected,
+                              onAddExternalAudio:
+                                  widget
+                                              .orchestrator
+                                              .activeExternalAudioProvider !=
+                                          null &&
+                                      (widget.args.type == 'vod' ||
+                                          widget.args.type == 'series')
+                                  ? _addExternalAudio
+                                  : null,
                               onSubtitleTrackSelected:
                                   _handleSubtitleTrackSelected,
                               onSearchOnlineSubtitles: _canSearchOnlineSubtitles
@@ -3119,6 +3341,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   : null,
                               onAdjustSubtitleSync: _supportsSyncOffsets
                                   ? () => _adjustSync(SyncOffsetKind.subtitle)
+                                  : null,
+                              onAdjustSubtitleStyle: _supportsSubtitleStyle
+                                  ? _adjustSubtitleStyle
                                   : null,
                               supportsHdrToggle: _supportsHdrToggle,
                               hdrEnabled: _hdrEnabled,
@@ -3189,6 +3414,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               isRecording: widget.isRecordingCurrentChannel,
                               skipPrompt: skipPrompt,
                               upNextPrompt: upNextPrompt,
+                              followedGamesPrompt: followedGamesPrompt,
                               showControlsBar: _hasStartedPlayback,
                               // The EPG's programme end; the stream itself has
                               // no length while live.
@@ -3227,20 +3453,36 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ),
                         ),
 
-                      // EPG overlay (live only)
-                      if (_isLive && _epgData != null && _overlayVisible)
+                      // EPG overlay (live only). After an Up/Down channel
+                      // change it shows on its own, without the controls,
+                      // and with just the channel until the guide loads. A
+                      // live score shows it too: an event channel may have
+                      // no guide at all.
+                      if (_isLive &&
+                          ((_overlayVisible &&
+                                  (_epgData != null ||
+                                      _sportsScores?.current != null)) ||
+                              (_zapInfoVisible && !_pictureOnly)))
                         Positioned(
                           top: overlayTop,
                           left: overlayLeft,
                           width: overlayWidth,
                           child: GestureDetector(
-                            onTap: _hideOverlay,
+                            onTap: _overlayVisible
+                                ? _hideOverlay
+                                : _showOverlay,
                             child: EpgOverlay(
-                              currentTitle: _epgData!.current.displayTitle,
-                              currentProgress: _epgData!.progress,
+                              currentTitle: _epgData?.current.displayTitle,
+                              currentProgress: _epgData?.progress,
                               nextTitle: _epgData?.next?.displayTitle,
                               channelName: widget.args.title,
                               logoUrl: widget.args.logoUrl,
+                              footer: switch (_sportsScores?.current) {
+                                final fixture? => LiveSportsScoreLine(
+                                  fixture: fixture,
+                                ),
+                                null => null,
+                              },
                             ),
                           ),
                         ),

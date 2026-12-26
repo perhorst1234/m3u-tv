@@ -9,6 +9,7 @@
 
 import FlutterMacOS
 import AppKit
+import UniformTypeIdentifiers
 
 final class MpvPlayerPlugin: NSObject, FlutterStreamHandler, MpvPlayerCoreDelegate {
   static let methodChannelName = "m3u_tv/mac_mpv"
@@ -92,6 +93,31 @@ final class MpvPlayerPlugin: NSObject, FlutterStreamHandler, MpvPlayerCoreDelega
     case "setAudioTrack":
       core(for: viewId)?.setAudioTrack(trackId: args["trackId"] as? String)
       result(nil)
+    case "chooseExternalAudio":
+      guard let core = core(for: viewId) else {
+        result(FlutterError(code: "player-unavailable", message: "De speler is niet beschikbaar.", details: nil))
+        return
+      }
+      let version = core.externalAudioSessionVersion()
+      let panel = NSOpenPanel()
+      panel.canChooseDirectories = false
+      panel.allowsMultipleSelection = false
+      panel.allowedContentTypes = [.audio] + ["mka", "ac3", "eac3", "dts", "flac", "wav", "m4a", "aac"].compactMap { UTType(filenameExtension: $0) }
+      panel.message = "Kies audio van dezelfde film of aflevering. Gebruik Audio synchroniseren om het geluid gelijk te zetten."
+      panel.begin { [weak core] response in
+        guard response == .OK, let url = panel.url else {
+          result(false)
+          return
+        }
+        guard let core else {
+          result(false)
+          return
+        }
+        core.addExternalAudio(url: url, sessionVersion: version) { success in
+          if success { result(true) }
+          else { result(FlutterError(code: "audio-add-failed", message: "Het audiobestand kon niet worden toegevoegd.", details: nil)) }
+        }
+      }
     case "setSubtitleTrack":
       core(for: viewId)?.setSubtitleTrack(trackId: args["trackId"] as? String)
       result(nil)
@@ -112,6 +138,13 @@ final class MpvPlayerPlugin: NSObject, FlutterStreamHandler, MpvPlayerCoreDelega
       let property = args["property"] as? String ?? ""
       let milliseconds = (args["milliseconds"] as? NSNumber)?.intValue ?? 0
       core(for: viewId)?.setSyncOffset(property, seconds: Double(milliseconds) / 1000)
+      result(nil)
+    case "setSubtitleStyle":
+      var options: [String: String?] = [:]
+      for (name, value) in args["options"] as? [String: Any] ?? [:] {
+        options[name] = value as? String
+      }
+      core(for: viewId)?.setSubtitleStyle(options)
       result(nil)
     case "setVolume":
       let volume = (args["volume"] as? NSNumber)?.doubleValue ?? 100.0

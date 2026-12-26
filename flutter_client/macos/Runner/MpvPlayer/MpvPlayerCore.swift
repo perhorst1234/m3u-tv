@@ -74,6 +74,8 @@ final class MpvPlayerCore {
   weak var delegate: MpvPlayerCoreDelegate?
 
   private var mpv: OpaquePointer?
+  private var externalAudioURLs: [URL] = []
+  private var externalAudioVersion = 0
   private let queue: DispatchQueue
   private var sequence = 0
   private var readyEmitted = false
@@ -311,6 +313,9 @@ final class MpvPlayerCore {
     queue.async { [weak self] in
       guard let self, let handle = self.mpv else { return }
       self.readyEmitted = false
+      self.externalAudioVersion += 1
+      self.externalAudioURLs.forEach { $0.stopAccessingSecurityScopedResource() }
+      self.externalAudioURLs.removeAll()
 
       // The HT-R538 accepts 5.1 LPCM over HDMI. Decode Dolby/DTS in mpv,
       // and restrict output to layouts this receiver can play. Reset on
@@ -453,6 +458,26 @@ final class MpvPlayerCore {
     }
   }
 
+  func externalAudioSessionVersion() -> Int {
+    queue.sync { externalAudioVersion }
+  }
+
+  func addExternalAudio(url: URL, sessionVersion: Int, completion: @escaping (Bool) -> Void) {
+    queue.async { [weak self] in
+      guard let self, let handle = self.mpv, !self.disposed, sessionVersion == self.externalAudioVersion else {
+        DispatchQueue.main.async { completion(false) }
+        return
+      }
+      let scoped = url.startAccessingSecurityScopedResource()
+      let success = self.command(handle, ["audio-add", url.path, "select", url.lastPathComponent]) >= 0
+      if scoped {
+        if success { self.externalAudioURLs.append(url) }
+        else { url.stopAccessingSecurityScopedResource() }
+      }
+      DispatchQueue.main.async { completion(success) }
+    }
+  }
+
   func setPlaybackSpeed(_ speed: Double) {
     queue.async { [weak self] in
       guard let self, let handle = self.mpv else { return }
@@ -470,6 +495,33 @@ final class MpvPlayerCore {
       guard let self, let handle = self.mpv else { return }
       mpv_set_property_string(handle, property, String(seconds))
     }
+  }
+
+  private static let subtitleStyleOptions: Set<String> = [
+    "sub-scale", "sub-color", "sub-bold", "sub-outline-color", "sub-outline-size",
+    "sub-shadow-offset", "sub-shadow-color", "sub-border-style", "sub-back-color",
+    "sub-margin-y",
+  ]
+
+  /// The subtitle style, as mpv options by name (`SubtitleStyle.mpvOptions`
+  /// on the Dart side). A nil value puts back mpv's own default. Names
+  /// outside `subtitleStyleOptions` are ignored.
+  func setSubtitleStyle(_ options: [String: String?]) {
+    queue.async { [weak self] in
+      guard let self, let handle = self.mpv else { return }
+      for (name, value) in options where Self.subtitleStyleOptions.contains(name) {
+        guard let resolved = value ?? Self.defaultOptionValue(handle, name) else { continue }
+        mpv_set_property_string(handle, name, resolved)
+      }
+    }
+  }
+
+  private static func defaultOptionValue(_ handle: OpaquePointer, _ name: String) -> String? {
+    guard let raw = mpv_get_property_string(handle, "option-info/\(name)/default-value") else {
+      return nil
+    }
+    defer { mpv_free(raw) }
+    return String(cString: raw)
   }
 
   func setVolume(_ volume: Double) {
@@ -507,6 +559,8 @@ final class MpvPlayerCore {
       self.disposed = true
       mpv_set_wakeup_callback(handle, nil, nil)
       mpv_terminate_destroy(handle)
+      self.externalAudioURLs.forEach { $0.stopAccessingSecurityScopedResource() }
+      self.externalAudioURLs.removeAll()
       self.mpv = nil
       DispatchQueue.main.async {
         if let frameObserver = self.frameObserver {
@@ -729,24 +783,9 @@ final class MpvPlayerCore {
       guard let id, let type, type == "audio" || type == "sub" else { continue }
       var label = title ?? lang ?? "Track \(id)"
       if type == "audio" {
-        let layout: String?
-        switch channelCount {
-        case 1: layout = "Mono"
-        case 2: layout = "Stereo"
-        case 6: layout = "5.1"
-        case 8: layout = "7.1"
-        default: layout = channelCount.map { "\($0) ch" }
-        }
-        let codecName: String?
-        switch codec {
-        case "ac3": codecName = "Dolby Digital"
-        case "eac3": codecName = "Dolby Digital Plus"
-        case "truehd": codecName = "Dolby TrueHD"
-        case "dts": codecName = "DTS"
-        default: codecName = codec?.uppercased()
-        }
-        let details = [codecName, layout].compactMap { $0 }
-        if !details.isEmpty { label += " — " + details.joined(separator: " · ") }
+        let details = [Self.audioCodecName(codec), Self.channelLayoutName(channelCount)]
+          .compactMap { $0 }
+        if !details.isEmpty { label += " (\(details.joined(separator: " ")))" }
       }
       tracks.append([
         "id": id,
@@ -761,13 +800,39 @@ final class MpvPlayerCore {
     return tracks
   }
 
-  private func command(_ handle: OpaquePointer, _ args: [String]) {
+  /// Brand names for the codecs a receiver displays, so tracks that share a
+  /// language can be told apart in the audio picker.
+  private static func audioCodecName(_ codec: String?) -> String? {
+    switch codec {
+    case nil: return nil
+    case "ac3": return "Dolby Digital"
+    case "eac3": return "Dolby Digital Plus"
+    case "truehd": return "Dolby TrueHD"
+    case "dts": return "DTS"
+    case let other?: return other.uppercased()
+    }
+  }
+
+  private static func channelLayoutName(_ channels: Int?) -> String? {
+    switch channels {
+    case nil: return nil
+    case 1: return "Mono"
+    case 2: return "Stereo"
+    case 6: return "5.1"
+    case 8: return "7.1"
+    case let count?: return "\(count) ch"
+    }
+  }
+
+  @discardableResult
+  private func command(_ handle: OpaquePointer, _ args: [String]) -> Int32 {
     var cArgs: [UnsafePointer<CChar>?] = args.map { strdup($0).map { UnsafePointer($0) } }
     cArgs.append(nil)
-    _ = mpv_command(handle, &cArgs)
+    let status = mpv_command(handle, &cArgs)
     for pointer in cArgs where pointer != nil {
       free(UnsafeMutableRawPointer(mutating: pointer))
     }
+    return status
   }
 
   private func emit(kind: String, extra: [String: Any]) {

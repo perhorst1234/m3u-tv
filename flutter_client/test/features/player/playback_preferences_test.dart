@@ -7,6 +7,23 @@ import 'package:m3u_tv/services/comskip_service.dart';
 import 'package:m3u_tv/services/introdb_service.dart';
 
 void main() {
+  test(
+    'Dutch subtitles take precedence over Arabic and forced-only tracks',
+    () {
+      const tracks = [
+        PlaybackTrack(id: 'arabic', label: 'Arabic', language: 'ara'),
+        PlaybackTrack(
+          id: 'forced',
+          label: 'Nederlands forced',
+          language: 'dut',
+        ),
+        PlaybackTrack(id: 'dutch', label: 'Nederlands', language: 'nl'),
+      ];
+      expect(preferredDutchSubtitleTrack(tracks)?.id, 'dutch');
+      expect(preferredDutchSubtitleTrack([tracks.first]), isNull);
+    },
+  );
+
   test('passthrough prefers Dolby/DTS within the same language and layout', () {
     const tracks = [
       PlaybackTrack(

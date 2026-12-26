@@ -41,15 +41,25 @@ int _nextViewId = 0;
 /// backends differ only in channel names, capabilities, error codes, and
 /// this class's `setVolume`.
 class MacMpvNativeBackend extends MpvNativeBackendBase
-    implements PlatformViewProvider, MultiviewBackend {
+    implements PlatformViewProvider, MultiviewBackend, ExternalAudioProvider {
   MacMpvNativeBackend({MethodChannel? channel, EventChannel? eventChannel})
-    : super(
+    : _audioChannel = channel ?? const MethodChannel(_methodChannelName),
+      super(
         viewId: _nextViewId++,
         channel: channel ?? const MethodChannel(_methodChannelName),
         events: _mpvEvents(
           eventChannel ?? const EventChannel(_eventChannelName),
         ),
       );
+
+  final MethodChannel _audioChannel;
+
+  @override
+  Future<bool> chooseExternalAudio() async =>
+      await _audioChannel.invokeMethod<bool>('chooseExternalAudio', {
+        'viewId': viewId,
+      }) ??
+      false;
 
   static const String _methodChannelName = 'm3u_tv/mac_mpv';
   static const String _eventChannelName = 'm3u_tv/mac_mpv/events';
