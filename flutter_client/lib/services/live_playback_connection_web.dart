@@ -46,7 +46,7 @@ class LivePlaybackConnection {
     final client = http.Client();
     try {
       final asset = Uri.base
-          .resolve('js/hls.min.js')
+          .resolve('canvaskit/canvaskit.wasm')
           .replace(
             queryParameters: {
               'link-sample': '${DateTime.now().millisecondsSinceEpoch}',

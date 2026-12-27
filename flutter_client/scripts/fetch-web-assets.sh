@@ -17,6 +17,9 @@
 # release): bump both together. None of these files are committed (see
 # .gitignore). Re-run after bumping drift, sqlite3, or M3U Web; it is a no-op
 # while web/.web_assets already records the versions last fetched.
+# The personal M3U Web bundle uses the upstream-supported single-reader
+# setting. Rebuild it with scripts/build-personal-web-player.sh; modified
+# source and bundled licenses are shipped with the package.
 #
 # Usage: scripts/fetch-web-assets.sh   (from flutter_client/)
 
@@ -25,7 +28,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 M3U_WEB_VERSION="0.3.0"
-M3U_WEB_SHA256="08d02cbb1cb30e6c839db59d4c918e89853c90dc26eda4349698e7910046258b"
+M3U_WEB_PATCH="single-reader.1"
+M3U_WEB_SHA256="36da808097759a2d88bbbb318bee8b4edb11cbc1f578ba398b78793b0f47a9f0"
+M3U_WEB_URL="https://github.com/perhorst1234/m3u-tv/releases/download/personal-web-player-1/m3ue-web-$M3U_WEB_VERSION-$M3U_WEB_PATCH.tgz"
 
 locked_version() {
   awk -v pkg="  $1:" '$0 == pkg { found = 1 } found && /^    version:/ { gsub(/"/, "", $2); print $2; exit }' pubspec.lock
@@ -39,10 +44,11 @@ if [ -z "$DRIFT_VERSION" ] || [ -z "$SQLITE3_VERSION" ]; then
 fi
 
 STAMP="web/.web_assets"
-WANTED="drift=$DRIFT_VERSION sqlite3=$SQLITE3_VERSION m3u-web=$M3U_WEB_VERSION"
+WANTED="drift=$DRIFT_VERSION sqlite3=$SQLITE3_VERSION m3u-web=$M3U_WEB_VERSION-$M3U_WEB_PATCH"
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANTED" ] &&
   [ -s web/drift_worker.js ] && [ -s web/sqlite3.wasm ] &&
-  [ -s web/m3u-web/standalone.js ] && [ ! -e web/js ]; then
+  [ -s web/m3u-web/standalone.js ] &&
+  [ -s web/m3u-web/patches/mkv-player.ts ] && [ ! -e web/js/hls.min.js ]; then
   echo "Web assets already match pubspec.lock / pinned versions ($WANTED)."
   exit 0
 fi
@@ -59,7 +65,7 @@ M3U_WEB_TARBALL="web/.m3u-web.tgz"
 
 download "https://github.com/simolus3/drift/releases/download/drift-$DRIFT_VERSION/drift_worker.js" web/drift_worker.js
 download "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-$SQLITE3_VERSION/sqlite3.wasm" web/sqlite3.wasm
-download "https://github.com/m3ue/m3u-web/releases/download/v$M3U_WEB_VERSION/m3ue-web-$M3U_WEB_VERSION.tgz" "$M3U_WEB_TARBALL"
+download "$M3U_WEB_URL" "$M3U_WEB_TARBALL"
 
 # A CDN error page or truncated body still downloads "successfully".
 if [ "$(head -c 4 web/sqlite3.wasm | od -An -tx1 | tr -d ' \n')" != "0061736d" ]; then

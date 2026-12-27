@@ -1,0 +1,18 @@
+diff --git a/src/mediabunny/mkv-player.ts b/src/mediabunny/mkv-player.ts
+index d7dddcc..4bcc8ef 100644
+--- a/src/mediabunny/mkv-player.ts
++++ b/src/mediabunny/mkv-player.ts
+@@ -143,7 +143,12 @@ class MkvPlayer {
+ 
+     async open(startSeconds: number): Promise<MkvPlayback> {
+         const input = new Input({
+-            source: new UrlSource(this.url, { requestInit: { credentials: 'same-origin' } }),
++            source: new UrlSource(this.url, {
++                requestInit: { credentials: 'same-origin' },
++                // A connection-limited proxy may replace an earlier range request.
++                // One reader shares the cache across audio, video and seeks.
++                parallelism: 1,
++            }),
+             formats: ALL_FORMATS,
+         });
+         this.input = input;
