@@ -215,10 +215,11 @@ final class MpvPlayerCore {
         mpv_set_option_string(handle, "vid", "no")
       }
 
-      // Must be set before mpv_initialize -- Plezy's tvOS core notes this
-      // ordering avoids a freeze on player exit specific to this VO; iOS
-      // shares the same avfoundation VO so it shares the same requirement.
-      mpv_set_option_string(handle, "avfoundation-composite-osd", "yes")
+      // Draw subtitles on their own timed layer. In-place compositing can
+      // leave glyphs in VideoToolbox buffers reused for later frames.
+      // Configure the VO before mpv_initialize, including the PiP default.
+      mpv_set_option_string(handle, "avfoundation-composite-osd", "no")
+      mpv_set_option_string(handle, "avfoundation-pip-composite-osd", "no")
       mpv_set_option_string(handle, "vo", "avfoundation")
       // mpv's default title expands media-title on every OSD update, to name
       // a window and audio stream nothing here uses: a constant one saves
@@ -326,6 +327,11 @@ final class MpvPlayerCore {
       guard let self else { return }
       self.queue.async {
         self.pictureInPictureActive = active
+        // AVKit only presents the video layer in PiP. Restore the separate
+        // overlay on exit, including a failed attempt to enter PiP.
+        if let handle = self.mpv, !self.disposed {
+          mpv_set_property_string(handle, "avfoundation-pip-composite-osd", active ? "yes" : "no")
+        }
         // Closed with the app still in the background: from here on it's an
         // ordinary background, so video goes off once Dart has had its say
         // (it pauses when Background audio is off).

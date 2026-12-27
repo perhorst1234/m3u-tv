@@ -8,7 +8,7 @@
 //
 // mpv's vo=avfoundation already draws into an AVSampleBufferDisplayLayer,
 // which AVKit can show in PiP directly (iOS 15's ContentSource API), so
-// nothing about rendering changes while PiP is up. The PiP window's buttons
+// the core composites subtitles only while PiP is up. The PiP window's buttons
 // are forwarded (`onSetPlaying`, `onSkip`) rather than acted on here, so
 // they go through the same Dart logic as the lock screen's.
 

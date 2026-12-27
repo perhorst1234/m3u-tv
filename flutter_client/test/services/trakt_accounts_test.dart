@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:m3u_tv/services/secure_storage.dart';
 import 'package:m3u_tv/services/trakt_service.dart';
 
@@ -12,6 +14,34 @@ void main() {
       '${DateTime.now().millisecondsSinceEpoch ~/ 1000 + 86400}',
     );
   }
+
+  test(
+    'Dutch shows use the current account and exclude foreign dubs',
+    () async {
+      final storage = InMemorySecureStorage();
+      await seed(AccountSecureStorage(storage, 'account-b'), 'second');
+      final service = TraktService(storage: storage);
+      addTearDown(service.dispose);
+      await service.selectAccount('account-b');
+      final matches = await http.runWithClient(
+        () => service.recommendations(dutchOnly: true),
+        () => MockClient((request) async {
+          expect(request.url.path, '/recommendations/shows');
+          expect(request.url.queryParameters['languages'], 'nl');
+          expect(request.url.queryParameters['extended'], 'full');
+          expect(request.headers['authorization'], 'Bearer access-second');
+          return http.Response(
+            '[{"language":"en","ids":{"tmdb":12}},'
+            '{"language":"nl","ids":{"tmdb":34}},{"ids":{"tmdb":56}}]',
+            200,
+          );
+        }),
+      );
+      expect(matches, {
+        'shows': [34],
+      });
+    },
+  );
 
   test(
     'legacy Trakt belongs only to the previously active M3U account',

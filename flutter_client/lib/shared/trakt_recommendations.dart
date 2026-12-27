@@ -54,7 +54,10 @@ class _TraktRecommendationsState extends ConsumerState<TraktRecommendations> {
   Future<List<Object>> _load() async {
     final state = ref.read(appStateControllerProvider).appState;
     final owner = state.shownPlaylistKey;
-    final tmdb = _trakt.isConnected ? await _trakt.recommendations() : null;
+    final dutch = widget.dutchOnly;
+    final tmdb = _trakt.isConnected
+        ? await _trakt.recommendations(dutchOnly: dutch)
+        : null;
     if (!mounted || owner != state.shownPlaylistKey) return [];
     final result = await state.xtreamService.getTraktRecommendations(
       tmdbIds: tmdb,
@@ -63,7 +66,7 @@ class _TraktRecommendationsState extends ConsumerState<TraktRecommendations> {
     final raw =
         result[widget.movies
             ? 'movies'
-            : widget.dutchOnly
+            : dutch && tmdb == null
             ? 'dutch_shows'
             : 'shows'];
     final ids = raw is List
@@ -96,6 +99,7 @@ class _TraktRecommendationsState extends ConsumerState<TraktRecommendations> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Object>>(
+    key: ValueKey(_items),
     future: _items,
     builder: (context, snapshot) {
       if (snapshot.hasError) {

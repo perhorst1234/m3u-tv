@@ -1,4 +1,4 @@
-name: M3U TV Personal for macOS
+name: M3U TV Personal for Apple
 
 on:
   push:
@@ -133,7 +133,7 @@ jobs:
         run: |
           TAG="personal-macos-$BUILD_NUMBER"
           DMG="m3u-tv-personal-$APP_VERSION+$BUILD_NUMBER-macos.dmg"
-          printf 'Persoonlijke Mac-update %s+%s. Directe login, aparte Trakt-accounts, aanbevelingen per mediatype, Nederlandse ondertitels en eigen audiotracks.\n' "$APP_VERSION" "$BUILD_NUMBER" > build/release-notes.txt
+          printf 'Persoonlijke Mac-update %s+%s. Nederlandse series krijgen een eigen zoekopdracht bij Trakt. Aanbevelingen uit de vorige categorie verdwijnen direct bij het wisselen.\n' "$APP_VERSION" "$BUILD_NUMBER" > build/release-notes.txt
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" "$DMG" "$DMG.sha256" build/appcast.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "M3U TV Persoonlijk $APP_VERSION+$BUILD_NUMBER" --notes-file build/release-notes.txt
           fi
@@ -149,4 +149,38 @@ jobs:
         with:
           name: m3u-tv-personal-${{ matrix.runner }}
           path: flutter_client/m3u-tv-personal-*.dmg
+          if-no-files-found: error
+
+  ios:
+    name: Personal iPhone and iPad build
+    runs-on: macos-26-intel
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: flutter_client
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          cache: true
+      - name: Build without push credentials or signing
+        run: |
+          cp ci/GoogleService-Info.stub.plist ios/GoogleService-Info.plist
+          plutil -replace BUNDLE_ID -string io.github.perhorst1234.m3utv ios/GoogleService-Info.plist
+          flutter build ios --release --no-codesign --build-name 1.5.0 --build-number "$((71 + GITHUB_RUN_NUMBER))" \
+            --dart-define=M3U_TV_PREFER_ENGLISH_AUDIO=true \
+            --dart-define=M3U_TV_AUTO_SKIP_INTRO=true
+      - name: Package personal iPhone and iPad build for local signing
+        run: |
+          mkdir -p build/ios/Payload
+          ditto build/ios/iphoneos/Runner.app build/ios/Payload/Runner.app
+          (cd build/ios && zip -qry m3u-tv-personal-unsigned.ipa Payload)
+          unzip -tq build/ios/m3u-tv-personal-unsigned.ipa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: personal-ios-unsigned
+          path: flutter_client/build/ios/m3u-tv-personal-unsigned.ipa
           if-no-files-found: error

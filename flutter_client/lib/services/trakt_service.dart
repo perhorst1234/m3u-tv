@@ -246,15 +246,22 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
   }
 
   /// TMDB ids only; artwork and playback stay in the user's own catalog.
-  Future<Map<String, List<int>>> recommendations() async {
+  Future<Map<String, List<int>>> recommendations({
+    bool dutchOnly = false,
+  }) async {
     final token = _accessToken;
     final attempt = _authAttempt;
     if (!isConnected || token == null) return {'movies': [], 'shows': []};
     final result = <String, List<int>>{};
-    for (final type in ['movies', 'shows']) {
+    for (final type in [if (!dutchOnly) 'movies', 'shows']) {
       final response = await _api.send(
         'GET',
-        Uri.parse('$_kApi/recommendations/$type?limit=100'),
+        Uri.parse('$_kApi/recommendations/$type').replace(
+          queryParameters: {
+            'limit': '100',
+            if (dutchOnly) ...{'languages': 'nl', 'extended': 'full'},
+          },
+        ),
         headers: {
           'trakt-api-version': '2',
           'trakt-api-key': _clientId,
@@ -270,6 +277,8 @@ class TraktService extends ChangeNotifier implements WatchHistoryService {
       if (entries is List) {
         for (final entry in entries) {
           if (entry is! Map<String, Object?>) continue;
+          // Trakt also returns dubbed shows matching a spoken language.
+          if (dutchOnly && entry['language'] != 'nl') continue;
           final ids = entry['ids'];
           if (ids is! Map<String, Object?>) continue;
           final id = ids['tmdb'];
